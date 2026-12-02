@@ -762,7 +762,7 @@ button{cursor:pointer}
 .win ol:not(:empty)+.empty{display:none}
 #pbody.reorder{padding-top:calc(8px + var(--sp-t,0px));padding-bottom:calc(14px + var(--sp-b,0px))}
 #pbody.reorder .win .wh .btn{display:none}
-#pbody.reorder .legend-hint{height:0;margin:0;padding:0;opacity:0;overflow:hidden}
+#pbody.reorder .legend-hint,#pbody.reorder .ends-strip{height:0;margin:0;padding:0;border-width:0;opacity:0;overflow:hidden}
 #pbody.reorder .win li,#pbody.reorder .win .wh{overflow:hidden}
 #pbody.reorder .win li{padding:5px 8px 5px 10px;align-items:flex-start}
 #pbody.reorder .win li .sub,#pbody.reorder .win li .tag,#pbody.reorder .win li .calls,#pbody.reorder .win li .mv,#pbody.reorder .win li .li-act{display:none}
@@ -859,6 +859,9 @@ textarea{min-height:90px;resize:vertical}
 .leaflet-popup-content{margin:10px 12px;font-size:13px}
 .leaflet-popup-content b{display:block;font-size:14px}
 .legend-hint{font-size:12px;color:var(--muted);margin:2px 0 8px}
+.ends-strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;border:1px solid var(--line);border-radius:12px;padding:7px 8px 7px 10px;margin:0 0 8px;background:var(--surface)}
+.ends-strip .es{flex:1 1 150px;min-width:0;display:flex;flex-direction:column;gap:1px;font-size:13px;color:var(--muted)}
+.ends-strip .es b{color:var(--ink);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;max-width:100%;vertical-align:bottom}
 </style>
 </head>
 <body>
@@ -868,7 +871,7 @@ textarea{min-height:90px;resize:vertical}
     <button id="dayLabel" class="btn sm" title="Сменить день"></button>
     <div id="tools">
       <button class="btn pri" id="bImport">Загрузить Excel</button>
-      <button class="btn" id="bOpt">Оптимизировать всё</button>
+      <button class="btn" id="bOpt">Оптимизировать</button>
       <button class="btn" id="bExport">Картинка / список</button>
     </div>
     <input type="file" id="file" accept=".xlsx,.xls,.xlsm,.csv" hidden>
@@ -886,7 +889,6 @@ textarea{min-height:90px;resize:vertical}
       <div id="grab" role="separator" aria-orientation="horizontal" aria-label="Потяните, чтобы изменить высоту панели" tabindex="0"><i></i></div>
       <div id="tabs" role="tablist">
         <button class="tab" role="tab" data-tab="routes" aria-selected="true">Маршруты</button>
-        <button class="tab" role="tab" data-tab="ends" aria-selected="false">Старт и финиш</button>
         <button class="tab" role="tab" data-tab="days" aria-selected="false">Дни</button>
       </div>
       <div id="pbody"></div>
@@ -1544,7 +1546,7 @@ $('#file').onchange=async e=>{
 $('#bOpt').onclick=()=>buildAll(true);
 
 /* ---------- Интерфейс: панель ---------- */
-let tab='routes';
+let tab='routes',endsAdv=false;
 function refresh(){drawMap();renderChips();renderPanel();$('#dayLabel').textContent=fmtDate(S.day)+' ('+weekday(S.day)+') · '+day().city}
 function renderChips(){
   const d=day();
@@ -1583,26 +1585,27 @@ function updPerm(){
     el.textContent=base+' Для этой страницы: '+s+'.';
   }).catch(()=>{el.textContent=base});
 }
+function endsStrip(){
+  const lab=x=>x?esc(x.label||'точка на карте'):'не задан';
+  const fin=S.finishMode==='same'?'= старт':S.finishMode==='custom'?lab(S.finish):'нет';
+  return '<div class="ends-strip"><div class="es"><span>Старт: <b>'+lab(S.start)+'</b></span><span>Финиш: <b>'+fin+'</b></span></div>'
+    +'<button class="btn sm" data-a="goEnds">Изменить</button><button class="btn sm pri" data-a="add">+ Адрес</button></div>';
+}
 function htmlRoutes(){
   const d=day();
-  const hint='<div class="legend-hint">Чтобы переместить точку на карте, зажмите её на полсекунды и ведите. Чтобы изменить порядок, зажмите адрес в списке и перетащите. Меню ⋮ у адреса: сделать его стартом или финишем маршрута. «Оптимизировать» пересчитывает порядок заново.</div>';
+  const hint='<div class="legend-hint">Зажмите адрес в списке или точку на карте и перетащите. Меню ⋮ у адреса: старт или финиш.</div>';
+  const head=endsStrip()+hint;
+  const meta=(pts,r)=>'<span class="meta">'+pts.length+' адр.'+(pts.some(x=>x.done)?', осталось '+pts.filter(x=>!x.done).length:'')+(r?' · '+km(r.dist)+' км'+(r.fallback?' (по прямой)':''):'')+'</span>';
+  const empty='<div class="empty">Адресов нет. Загрузите Excel или добавьте адрес.</div>';
   if(d.allOn){
-    const pts=allPts(),r=d.routes.all;
-    return hint+'<section class="win" data-w="all" style="--c:'+col(ALLW)+'"><div class="wh"><b>'+ALLW.full+'</b>'
-      +'<span class="meta">'+pts.length+' адр.'+(pts.some(x=>x.done)?', осталось '+pts.filter(x=>!x.done).length:'')+(r?' · '+km(r.dist)+' км'+(r.fallback?' (по прямой)':''):'')+'</span><span class="sp"></span>'
-      +'<button class="btn sm" data-a="optAll">Оптимизировать</button>'
-      +'<button class="btn sm" data-a="add" data-w="am">+ Адрес</button></div>'
-      +'<ol>'+pts.map((p,i)=>rowHtml(p,i,pts.length,true)).join('')+'</ol>'+(pts.length?'':'<div class="empty">Адресов нет. Загрузите Excel или добавьте адрес вручную.</div>')
-      +'</section>';
+    const pts=allPts();
+    return head+'<section class="win" data-w="all" style="--c:'+col(ALLW)+'"><div class="wh"><b>'+ALLW.full+'</b>'+meta(pts,d.routes.all)+'</div>'
+      +'<ol>'+pts.map((p,i)=>rowHtml(p,i,pts.length,true)).join('')+'</ol>'+(pts.length?'':empty)+'</section>';
   }
-  return hint+WINS.map(w=>{
-    const pts=winPts(w.id), r=d.routes[w.id];
-    return '<section class="win" data-w="'+w.id+'" style="--c:'+col(w)+'"><div class="wh"><b>'+w.full+'</b>'
-      +'<span class="meta">'+pts.length+' адр.'+(pts.some(x=>x.done)?', осталось '+pts.filter(x=>!x.done).length:'')+(r?' · '+km(r.dist)+' км'+(r.fallback?' (по прямой)':''):'')+'</span><span class="sp"></span>'
-      +'<button class="btn sm" data-a="opt" data-w="'+w.id+'">Оптимизировать</button>'
-      +'<button class="btn sm" data-a="add" data-w="'+w.id+'">+ Адрес</button></div>'
-      +'<ol>'+pts.map((p,i)=>rowHtml(p,i,pts.length)).join('')+'</ol>'+(pts.length?'':'<div class="empty">Адресов нет. Загрузите Excel или добавьте адрес вручную.</div>')
-      +'</section>';
+  return head+WINS.map(w=>{
+    const pts=winPts(w.id);
+    return '<section class="win" data-w="'+w.id+'" style="--c:'+col(w)+'"><div class="wh"><b>'+w.full+'</b>'+meta(pts,d.routes[w.id])+'</div>'
+      +'<ol>'+pts.map((p,i)=>rowHtml(p,i,pts.length)).join('')+'</ol>'+(pts.length?'':empty)+'</section>';
   }).join('');
 }
 function rowHtml(p,i,n,all){
@@ -1614,12 +1617,10 @@ function rowHtml(p,i,n,all){
   const was=p.calls&&p.calls.length>0;
   const calls=phoneList(p.phone).map(ph=>'<a class="call'+(was?' called':'')+'" href="tel:'+telHref(ph)+'">'+(was?'✓ ':'')+'Позвонить · '+esc(fmtPhone(ph))+'</a>').join('')
     +'<button class="donebtn'+(p.done?' on':'')+'" data-a="done" aria-pressed="'+!!p.done+'">'+(p.done?'Сделал ✓':'Сделал')+'</button>'+callLog(p);
-  const mv=WINS.filter(w=>w.id!==p.win).map(w=>'<button class="mvb" style="--c:'+col(w)+'" data-a="mv" data-to="'+w.id+'">'+w.label+'</button>').join('');
   return '<li data-id="'+p.id+'" class="'+(p.done?'done ':'')+(p.id===selId?'sel':'')+'"><span class="n'+(p.lat==null?' nl':'')+'">'+(i+1)+'</span>'
     +'<div class="li-main"><div data-a="focus"><div class="ad">'+esc(p.addr)+'</div>'
     +(p.meters?'<div class="sub">'+esc(p.meters)+'</div>':'')+tags+'</div>'
-    +'<div class="calls">'+calls+'</div>'
-    +'<div class="mv"><span>Перенести во время:</span>'+mv+'</div></div>'
+    +'<div class="calls">'+calls+'</div></div>'
     +'<div class="li-act"><button class="ib" data-a="role" aria-label="Старт или финиш" aria-haspopup="menu">⋮</button><button class="ib" data-a="edit" aria-label="Изменить">✎</button>'
     +'<button class="ib" data-a="del" aria-label="Удалить">✕</button></div></li>';
 }
@@ -1627,7 +1628,10 @@ $('#pbody').addEventListener('click',async e=>{
   const el=e.target.closest('[data-a]');if(!el)return;const a=el.dataset.a,li=el.closest('li'),id=li&&li.dataset.id;
   const d=day(),p=id&&d.points.find(x=>x.id===id);
   if(a==='opt'){busy('Строю маршрут…');const w=el.dataset.w;try{if(winPts(w).some(x=>x.lat==null))await geocodePending(winPts(w).filter(x=>x.lat==null));await optimizeChain([w])}finally{busy(null);refresh()}}
-  else if(a==='add')addDialog(el.dataset.w);
+  else if(a==='add'){const d0=day();addDialog(d0.allOn?'am':(WINS.find(w=>d0.vis[w.id])||WINS[0]).id)}
+  else if(a==='goEnds'){tab='ends';renderPanel();$('#pbody').scrollTop=0}
+  else if(a==='goRoutes'){tab='routes';renderPanel()}
+  else if(a==='adv'){endsAdv=!endsAdv;renderPanel()}
   else if(a==='focus'&&p){if(p.lat!=null){d.vis[p.win]=true;save();drawMap();renderChips();map.setView([p.lat,p.lng],Math.max(map.getZoom(),16));
       layer.eachLayer(l=>{if(l.getLatLng&&Math.abs(l.getLatLng().lat-p.lat)<1e-9&&Math.abs(l.getLatLng().lng-p.lng)<1e-9&&l.openPopup)l.openPopup()})}else editDialog(p)}
   else if(a==='role'&&p)roleMenu(el,p);
@@ -1736,7 +1740,7 @@ let justDragged=false,rowDragging=false;
     const timer=setTimeout(()=>{
       stopEarly();armed=true;rowDragging=true;
       const PR=['height','paddingTop','paddingBottom','marginTop','marginBottom','opacity'];
-      const top0=nat(),targets=[...pb.querySelectorAll('.legend-hint,.win .wh,.win li')];
+      const top0=nat(),targets=[...pb.querySelectorAll('.legend-hint,.ends-strip,.win .wh,.win li')];
       const from=targets.map(el=>{const cs=getComputedStyle(el);return Object.fromEntries(PR.map(q=>[q,cs[q]]))});
       h0=panel.getBoundingClientRect().height;
       pb.classList.add('reorder');li.classList.add('lift');
@@ -1779,8 +1783,9 @@ function ptBlock(tt,title,pt){
 function sel(w,k,opts,cur){return '<select data-wc="'+w+'" data-k="'+k+'" aria-label="'+(k==='start'?'Старт':'Финиш')+'">'+opts.map(o=>'<option value="'+o[0]+'"'+(o[0]===cur?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>'}
 function htmlEnds(){
   const fm=S.finishMode;
-  return '<div class="legend-hint">Общие точки (дом, база) и настройки для каждого времени. Точки можно перемещать на карте: зажмите на полсекунды и ведите.</div>'
-    +'<div class="legend-hint">Место определяет браузер телефона. Кнопка «Где я сейчас» включает GPS на несколько секунд, расход заряда ничтожный. Кнопка «GPS» на карте включает постоянное слежение: оно заметно расходует заряд, поэтому по умолчанию выключено и само засыпает, когда вы сворачиваете браузер.</div>'
+  return '<div class="row" style="margin:0 0 8px"><button class="btn sm" data-a="goRoutes">← К маршрутам</button><b>Старт и финиш</b></div>'
+    +'<div class="legend-hint">Общие точки (дом, база). Старт или финиш конкретного адреса выбирается в меню ⋮ у адреса. Точки можно перемещать на карте: зажмите и ведите.</div>'
+    +'<div class="legend-hint">«Где я сейчас» включает GPS на несколько секунд. Кнопка «GPS» на карте включает постоянное слежение: оно расходует заряд, поэтому по умолчанию выключено.</div>'
     +'<div class="legend-hint" id="permState"></div>'
     +ptBlock('start','Общий старт',S.start)
     +'<div class="card"><h3>Общий финиш</h3><div class="row" style="flex-direction:column;align-items:flex-start;gap:4px">'
@@ -1788,6 +1793,8 @@ function htmlEnds(){
     +'<label><input type="radio" name="fmode" value="same"'+(fm==='same'?' checked':'')+'> Вернуться на общий старт</label>'
     +'<label><input type="radio" name="fmode" value="custom"'+(fm==='custom'?' checked':'')+'> Своя точка</label></div></div>'
     +(fm==='custom'?ptBlock('finish','Точка общего финиша',S.finish):'')
+    +'<button class="btn" style="margin:10px 0 6px" data-a="adv" aria-expanded="'+endsAdv+'">Дополнительно: для каждого времени '+(endsAdv?'▴':'▾')+'</button>'
+    +(endsAdv?(''
     +'<h3 style="margin:14px 0 6px;font-size:14px">Один маршрут на все времена</h3>'
     +'<section class="win" style="--c:'+col(ALLW)+'"><div class="wh"><b>Все времена вместе</b></div><div style="padding:0 10px 10px">'
     +'<label class="f">Старт</label><select data-ac="start" aria-label="Старт">'+[['general','От общего старта'],['custom','Своя точка']].map(o=>'<option value="'+o[0]+'"'+(o[0]===S.acfg.start?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>'
@@ -1805,7 +1812,7 @@ function htmlEnds(){
         +'<label class="f">Финиш</label>'+sel(w.id,'finish',[['none','Без финиша (на последнем адресе)'],['general','На общий финиш'],['custom','Своя точка']],c.finish)
         +(c.finish==='custom'?ptBlock('wf:'+w.id,'Финиш '+w.full,c.finishPt):'')
         +'</div></section>'}).join('')
-    +'<div class="legend-hint">«От конца предыдущего времени»: маршрут начинается там, где закончился предыдущий. Предыдущий при этом подбирается так, чтобы закончиться рядом с первым адресом следующего. Выберите «От общего старта», чтобы строить время отдельно. После смены настроек нажмите «Оптимизировать всё».</div>';
+    +'<div class="legend-hint">«От конца предыдущего времени»: маршрут начинается там, где закончился предыдущий. Предыдущий при этом подбирается так, чтобы закончиться рядом с первым адресом следующего. Выберите «От общего старта», чтобы строить время отдельно. После смены настроек нажмите «Оптимизировать».</div>'):'');
 }
 function htmlDays(){
   const keys=Object.keys(S.days).filter(k=>S.days[k].points.length||k===S.day).sort().reverse();
