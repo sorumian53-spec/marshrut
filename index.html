@@ -821,6 +821,14 @@ textarea{min-height:90px;resize:vertical}
 .pin.approx{border-style:dashed}
 .pin{position:relative}
 .pin .flag{position:absolute;right:-9px;top:-11px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.45))}
+.pin .tmb{position:absolute;right:-10px;bottom:-10px;width:18px;height:18px;border-radius:50%;background:#f59e0b;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.55);box-sizing:border-box}
+.pin .tmb::before,.pin .tmb::after{content:'';position:absolute;background:#1b1300;border-radius:1px}
+.pin .tmb::before{left:6px;top:2px;width:1.7px;height:6px}
+.pin .tmb::after{left:6px;top:6.3px;width:4.5px;height:1.7px}
+.pin-time{display:none;white-space:nowrap;font:700 11px/1.25 system-ui,sans-serif;color:#1b1300;background:#f59e0b;border-radius:3px;padding:1px 5px;box-shadow:0 1px 3px rgba(0,0,0,.35)}
+#map.z-notes:not(.no-notes) .pin-time{display:block}
+.tag.tm{background:#f59e0b;color:#1b1300;font-weight:700}
+.tag.pl{background:var(--chip);font-weight:600}
 .pin-tags{position:absolute;left:35px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:2px;align-items:flex-start;pointer-events:none}
 .pin-note,.pin-addr{display:none;white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis;
   font:600 11px/1.25 system-ui,sans-serif;color:var(--ink);background:var(--surface);opacity:.93;border-left:3px solid var(--c);border-radius:3px;padding:1px 5px;
@@ -932,11 +940,20 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const uid=()=>Math.random().toString(36).slice(2,9);
 
 /* ---------- Окна времени ---------- */
-const WINS=[
-  {id:'am',label:'8–13',full:'8:00–13:00',v:'--c-am',w:8},
-  {id:'pm',label:'13–17',full:'13:00–17:00',v:'--c-pm',w:5},
-  {id:'ev',label:'17–20',full:'17:00–20:00',v:'--c-ev',w:3}
-];
+const WINSETS={
+  'Ангарск':[
+    {id:'am',label:'8–13',full:'8:00–13:00',v:'--c-am',w:8,a:8,b:13},
+    {id:'pm',label:'13–17',full:'13:00–17:00',v:'--c-pm',w:5,a:13,b:17},
+    {id:'ev',label:'17–20',full:'17:00–20:00',v:'--c-ev',w:3,a:17,b:20}],
+  'Иркутск':[
+    {id:'am',label:'9–15',full:'9:00–15:00',v:'--c-am',w:8,a:9,b:15},
+    {id:'pm',label:'15–20',full:'15:00–20:00',v:'--c-pm',w:5,a:15,b:20}]
+};
+const WINS=WINSETS['Ангарск'].slice();WINS.city='Ангарск';
+function applyWins(city){
+  if(WINS.city===city)return;
+  WINS.length=0;(WINSETS[city]||WINSETS['Ангарск']).forEach(w=>WINS.push(w));WINS.city=city;
+}
 const ALLW={id:'all',label:'Все',full:'Все времена вместе',v:'--c-all',w:5};
 const col=w=>getComputedStyle(document.documentElement).getPropertyValue(w.v).trim()||'#2563eb';
 const CITY={
@@ -967,6 +984,8 @@ const saveGC=()=>saveJSON(GC,GCACHE);
 function day(){
   const d=S.days[S.day]||(S.days[S.day]={points:[],vis:{am:true,pm:true,ev:true},routes:{},city:S.city});
   d.vis=d.vis||{am:true,pm:true,ev:true}; d.routes=d.routes||{}; d.city=d.city||S.city;
+  applyWins(d.city);
+  if(d.city==='Иркутск')d.points.forEach(p=>{if(p.win==='ev')p.win='pm'});
   return d;
 }
 const winPts=w=>day().points.filter(p=>p.win===w);
@@ -984,7 +1003,13 @@ const L2C={a:'а',c:'с',e:'е',o:'о',p:'р',x:'х',b:'в',k:'к',m:'м',h:'н'
 const normH=s=>String(s==null?'':s).toLowerCase().replace(/\s+/g,'').replace(/[a-z]/g,ch=>L2C[ch]||ch);
 /* Виды адресов Ангарска: «6м-15-56» и «7а-3-192» — микрорайон, «84-7-48» (просто число) — квартал, «Ленина-5-12» — улица */
 function parseAddr(raw){
-  const parts=String(raw).trim().split(/\s*-\s*/);
+  const sraw=String(raw).trim();
+  let sm=/^(.*?[а-яёa-z]{3,}.*?)\s+(\d+\s*[а-яёa-z]?(?:\/\d+[а-яёa-z]?)?)(?:\s*-\s*(.+))?$/i.exec(sraw);
+  if(sm&&/\s/.test(sraw)){
+    const st=sm[1].replace(/^(?:ул\.?|улица)\s+/i,'').trim();
+    if(st&&!/^\d/.test(st))return {kind:'street',n:st,house:normH(sm[2]),apt:(sm[3]||'').trim()};
+  }
+  const parts=sraw.split(/\s*-\s*/);
   if(parts.length<2) return null;
   const first=parts[0].trim(),house=normH(parts[1]);if(!house) return null;
   const apt=parts.slice(2).join('-');let m;
@@ -994,17 +1019,38 @@ function parseAddr(raw){
   if(/[а-яёa-z]{3,}/i.test(first)) return {kind:'street',n:first,house,apt};
   return null;
 }
+const PLACES_U=['Новая Разводная','Падь Мельничная','Ново-Мальтинск','Усть-Куда','Бурдаковка','Смоленщина','Батарейная','Грановщина','Максимовщина','Пивовариха','Хомутово','Дзержинск','Столбово','Лисиха','Карлук','Мамоны','Мегет','Урик','Оёк'];
+const PLACES_A=['Позднякова','Молодёжный','Маркова','Никола','Пашки','Куда'];
+const _re=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/[её]/g,'[её]').replace(/\s+/g,'\\s+');
+const _alt=a=>a.slice().sort((x,y)=>y.length-x.length).map(_re).join('|');
+const PFX='(?:(?:п|пос|д|с|мкр|дер)\\.?\\s*|посёлок\\s+|поселок\\s+)';
+const PL_U=new RegExp('(^|[\\s,;(])'+PFX+'?('+_alt(PLACES_U)+')(?=$|[\\s,;).])','i');
+const PL_A=new RegExp('(^|[\\s,;(])'+PFX+'('+_alt(PLACES_A)+')(?=$|[\\s,;).])','i');
+const PL_A2=new RegExp('^('+_alt(PLACES_A)+')\\s*,|,\\s*('+_alt(PLACES_A)+')\\s*$','i');
+const PL_G=new RegExp('(^|[\\s,;(])(?:п|пос)\\.?\\s+|(^|[\\s,;(])(?:посёлок|поселок)\\s+','i');
+const canonPlace=x=>{const k=x.toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ');return PLACES_U.concat(PLACES_A).find(n=>n.toLowerCase().replace(/ё/g,'е')===k)||x};
+/* выделяет название посёлка из текста адреса: «Мегет, Ленина 5-12» -> place «Мегет», rest «Ленина 5-12» */
+function splitPlace(raw){
+  let s=String(raw).trim(),m,place='';
+  const cut=(i,len)=>{s=(s.slice(0,i)+' '+s.slice(i+len)).replace(/^[\s,;]+|[\s,;]+$/g,'').replace(/\s{2,}/g,' ').replace(/\s*,\s*,/g,',')};
+  if(m=PL_U.exec(s)){place=canonPlace(m[2]);cut(m.index+m[1].length,m[0].length-m[1].length)}
+  else if(m=PL_A.exec(s)){place=canonPlace(m[2]);cut(m.index+m[1].length,m[0].length-m[1].length)}
+  else if(m=PL_A2.exec(s)){place=canonPlace(m[1]||m[2]);cut(m.index,m[0].length)}
+  else if(m=/(^|[\s,;(])(?:п|пос)\.\s*([А-ЯЁ][а-яё-]{2,}(?:\s[А-ЯЁ][а-яё-]{2,})?)\s*,?/.exec(s)){place=m[2];cut(m.index+m[1].length,m[0].length-m[1].length)}
+  return {place,rest:s};
+}
 function humanAddr(raw,city){
-  const P=parseAddr(raw);if(!P) return city+', '+raw;
+  const sp=splitPlace(raw),P=parseAddr(sp.rest);if(sp.place)city=sp.place;if(!P) return city+', '+sp.rest;
   const area=P.kind==='mkr'?P.n+' мкр.':P.kind==='kv'?P.n+' квартал':P.n;
   return city+', '+area+', д. '+P.house+(P.apt?', кв. '+P.apt:'');
 }
 let gq=Promise.resolve(), lastReq=0;
 function queued(fn){const p=gq.then(fn);gq=p.catch(()=>{});return p}
-function nominatim(q,city,bounded){
+const REGION={l:103.2,t:53.2,r:105.2,b:51.7};
+function nominatim(q,city,bounded,box){
   return queued(async()=>{
     const wait=1100-(Date.now()-lastReq); if(wait>0) await sleep(wait); lastReq=Date.now();
-    const bb=CITY[city]||CITY['Ангарск'];
+    const bb=box||CITY[city]||CITY['Ангарск'];
     const u='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&addressdetails=1&accept-language=ru&countrycodes=ru'
       +'&viewbox='+bb.l+','+bb.t+','+bb.r+','+bb.b+(bounded?'&bounded=1':'')+'&q='+encodeURIComponent(q);
     const r=await fetch(u); if(!r.ok) throw new Error('геокодер ответил '+r.status);
@@ -1041,24 +1087,43 @@ async function geocodeArea(P,city){
   }
   return null;
 }
+const inB=(r,b)=>{const la=+r.lat,lo=+r.lon;return la<=b.t+.05&&la>=b.b-.05&&lo>=b.l-.05&&lo<=b.r+.05};
+const placeOf=r=>{const a=r.address||{};return a.village||a.hamlet||a.suburb||a.town||a.city_district||a.city||''};
+async function streetSearch(P,prefix,box,city){
+  const res=[];
+  for(const q of [prefix+', '+P.n+', '+P.house,prefix+', улица '+P.n+', '+P.house]){
+    const rs=(await nominatim(q,city,true,box)).filter(r=>inB(r,box));res.push(...rs);
+    const hit=rs.find(r=>r.address&&normH(r.address.house_number)===P.house);
+    if(hit)return {hit,res};
+  }
+  return {hit:null,res};
+}
 async function geocodeAddr(raw,city,force){
-  const P=parseAddr(raw);
-  const key=city+'|'+(P?P.kind+P.n+'|'+P.house:String(raw).trim().toLowerCase());
+  const sp=splitPlace(raw),P=parseAddr(sp.rest),place=sp.place;
+  const key=city+'|'+(place?place+'|':'')+(P?P.kind+P.n+'|'+P.house:String(sp.rest).trim().toLowerCase());
   if(!force&&GCACHE[key]) return GCACHE[key];
   if(!force&&FAIL.has(key)) return null;
-  let found=null;
-  if(P&&P.kind!=='street') found=await geocodeArea(P,city);
+  let found=null;const cb=CITY[city]||CITY['Ангарск'];
+  const mk=(r,approx,pl)=>({lat:+r.lat,lng:+r.lon,approx,place:pl||''});
+  if(P&&P.kind!=='street'&&!place) found=await geocodeArea(P,city);
   else if(P){
-    const res=[];
-    for(const q of [city+', '+P.n+', '+P.house,city+', улица '+P.n+', '+P.house]){
-      const rs=(await nominatim(q,city,true)).filter(r=>inBox(r,city));res.push(...rs);
-      const hit=rs.find(r=>r.address&&normH(r.address.house_number)===P.house);
-      if(hit){found={lat:+hit.lat,lng:+hit.lon,approx:false};break}
+    if(place){
+      const a=await streetSearch(P,place,REGION,city);
+      if(a.hit)found=mk(a.hit,false,place);else if(a.res[0])found=mk(a.res[0],true,place);
+    }else{
+      const a=await streetSearch(P,city,cb,city);
+      if(a.hit)found=mk(a.hit,false,'');
+      else if(a.res[0])found=mk(a.res[0],true,'');
+      else{  // такой улицы нет в городе: ищем по области (посёлки)
+        const b=await streetSearch(P,'Иркутская область',REGION,city);
+        if(b.hit)found=mk(b.hit,false,inBox(b.hit,city)?'':placeOf(b.hit));
+        else if(b.res[0])found=mk(b.res[0],true,inBox(b.res[0],city)?'':placeOf(b.res[0]));
+      }
     }
-    if(!found&&res[0])found={lat:+res[0].lat,lng:+res[0].lon,approx:true};
   }else{
-    const res=(await nominatim(city+', '+raw,city,true)).filter(r=>inBox(r,city));
-    if(res[0])found={lat:+res[0].lat,lng:+res[0].lon,approx:true};
+    const box=place?REGION:cb;
+    const res=(await nominatim((place?place:city)+', '+sp.rest,city,true,box)).filter(r=>inB(r,box));
+    if(res[0])found=mk(res[0],true,place);
   }
   if(found){GCACHE[key]=found;saveGC()}else FAIL.add(key);
   return found;
@@ -1073,14 +1138,19 @@ const OSRM='https://router.project-osrm.org';
 const toRad=x=>x*Math.PI/180;
 function hav(a,b){const R=6371000,dLa=toRad(b.lat-a.lat),dLo=toRad(b.lng-a.lng);
   const h=Math.sin(dLa/2)**2+Math.cos(toRad(a.lat))*Math.cos(toRad(b.lat))*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+let osrmDownUntil=0;const osrmUp=()=>Date.now()>osrmDownUntil;
+async function fetchJ(url,ms){
+  const c=new AbortController(),tm=setTimeout(()=>c.abort(),ms);
+  try{const r=await fetch(url,{signal:c.signal});if(!r.ok)throw new Error('http '+r.status);return await r.json()}finally{clearTimeout(tm)}
+}
 async function distMatrix(nodes){
   const hv=nodes.map(a=>nodes.map(b=>hav(a,b)*1.35));
+  if(!osrmUp())return {m:hv,road:false};
   try{
     const s=nodes.map(n=>n.lng.toFixed(6)+','+n.lat.toFixed(6)).join(';');
-    const r=await fetch(OSRM+'/table/v1/driving/'+s+'?annotations=distance');
-    if(!r.ok) throw 0; const j=await r.json(); if(!j.distances) throw 0;
+    const j=await fetchJ(OSRM+'/table/v1/driving/'+s+'?annotations=distance',9000); if(!j.distances) throw 0;
     return {m:j.distances.map((row,i)=>row.map((v,k)=>v==null?hv[i][k]:v)),road:true};
-  }catch(e){return {m:hv,road:false}}
+  }catch(e){osrmDownUntil=Date.now()+45000;return {m:hv,road:false}}
 }
 function solveOpen(D,tries){tries=tries||80;
   const n=D.length; if(n<=3) return [...Array(n).keys()];
@@ -1218,20 +1288,19 @@ async function routeOne(w){
   const wp=[]; if(s)wp.push(s); pts.forEach(p=>wp.push(p)); if(f)wp.push(f);
   const sig=JSON.stringify(wp.map(p=>[+p.lat.toFixed(6),+p.lng.toFixed(6)]));
   if(wp.length<2){delete d.routes[w];save();return}
-  if(d.routes[w]&&d.routes[w].sig===sig) return;
+  if(d.routes[w]&&d.routes[w].sig===sig&&!(d.routes[w].fallback&&osrmUp())) return;
   let r=null;
-  try{
+  if(osrmUp())try{
     const c=wp.map(p=>p.lng.toFixed(6)+','+p.lat.toFixed(6)).join(';');
-    const resp=await fetch(OSRM+'/route/v1/driving/'+c+'?overview=full&geometries=geojson');
-    const j=await resp.json();
+    const j=await fetchJ(OSRM+'/route/v1/driving/'+c+'?overview=full&geometries=geojson',9000);
     if(j.routes&&j.routes[0]){const rt=j.routes[0];
       r={sig,coords:rt.geometry.coordinates.map(x=>[x[1],x[0]]),dist:rt.distance,dur:rt.duration,fallback:false}}
-  }catch(e){}
+  }catch(e){osrmDownUntil=Date.now()+45000}
   if(!r){let dist=0;for(let i=0;i<wp.length-1;i++)dist+=hav(wp[i],wp[i+1]);
     r={sig,coords:wp.map(p=>[p.lat,p.lng]),dist:dist*1.35,dur:0,fallback:true}}
   d.routes[w]=r;save();
 }
-async function routeAll(){for(const w of WINS)await routeOne(w.id);if(day().allOn)await routeOne('all')}
+async function routeAll(){await Promise.all(WINS.map(w=>routeOne(w.id)));if(day().allOn)await routeOne('all')}
 const routeWindow=()=>routeAll();
 
 /* ---------- Карта ---------- */
@@ -1307,12 +1376,12 @@ function holdDrag(mk,onDone){
 })();
 let mode=null; // {type, ...}
 const FLAG='<svg class="flag" viewBox="0 0 14 16" width="14" height="16" aria-hidden="true"><path d="M2.5 1v14" stroke="#111" stroke-width="1.8" stroke-linecap="round"/><path d="M2.5 1.6h9l-2.8 3.4 2.8 3.4h-9z" fill="#ffc400" stroke="#111" stroke-width="1.1" stroke-linejoin="round"/></svg>';
-function pinIcon(txt,c,cls,note,addr,role){
+function pinIcon(txt,c,cls,note,addr,role,tm){
   const short=note?(note.length>24?note.slice(0,23)+'…':note):'';
-  const tags=(note||addr)?'<div class="pin-tags" style="--c:'+c+'">'+(note?'<div class="pin-note">'+esc(short)+'</div>':'')+(addr?'<div class="pin-addr">'+esc(addr)+'</div>':'')+'</div>':'';
+  const tags=(note||addr||tm)?'<div class="pin-tags" style="--c:'+c+'">'+(tm?'<div class="pin-time">'+esc(tm)+'</div>':'')+(note?'<div class="pin-note">'+esc(short)+'</div>':'')+(addr?'<div class="pin-addr">'+esc(addr)+'</div>':'')+'</div>':'';
   const rb=role?'<i class="rb'+(role==='finish'?' f':'')+'">'+(role==='finish'?'Ф':'С')+'</i>':'';
   return L.divIcon({className:'',iconSize:[30,30],iconAnchor:[15,15],
-    html:'<div class="pin '+(cls||'')+'" style="--c:'+c+'"><span>'+esc(txt)+'</span>'+(note?FLAG:'')+rb+((cls||'').indexOf('called')>-1?'<i class="cdot"></i>':'')+'</div>'+tags});
+    html:'<div class="pin '+(cls||'')+'" style="--c:'+c+'"><span>'+esc(txt)+'</span>'+(note?FLAG:'')+(tm?'<i class="tmb"></i>':'')+rb+((cls||'').indexOf('called')>-1?'<i class="cdot"></i>':'')+'</div>'+tags});
 }
 function applyNotesClass(){const c=map.getContainer(),z=map.getZoom();c.classList.toggle('no-notes',!S.ui.notes);c.classList.toggle('z-notes',z>=15);c.classList.toggle('z-addr',z>=16.5)}
 map.on('zoomend',applyNotesClass);
@@ -1365,7 +1434,7 @@ function drawMap(){
   const addLine=(r,color,weight)=>{L.polyline(r.coords,{color,weight,opacity:.9,lineJoin:'round',dashArray:r.fallback?'6 8':null}).addTo(layer);arrowRoutes.push({coords:r.coords})};
   const addPin=(p,i,color,role)=>{
     const cls=(p.approx?'approx ':'')+(p.done?'done ':'')+(p.calls&&p.calls.length?'called ':'')+(p.id===selId?'sel':'');
-    const mk=L.marker([p.lat,p.lng],{draggable:false,icon:pinIcon(i+1,color,cls,p.done?'':p.note,p.addr,role),zIndexOffset:p.id===selId?1000:100});
+    const mk=L.marker([p.lat,p.lng],{draggable:false,icon:pinIcon(i+1,color,cls,p.done?'':p.note,p.addr,role,p.done?'':p.tm),zIndexOffset:p.id===selId?1000:100});
     mk.on('click',()=>selectPoint(p.id));
     holdDrag(mk,async ll=>{p.lat=ll.lat;p.lng=ll.lng;p.approx=false;save();await routeAll();refresh()});
     mk.addTo(layer);
@@ -1454,7 +1523,7 @@ function callLog(p){const c=p.calls||[];if(!c.length)return '';
 function newPoint(addr,win,extra){return Object.assign({id:uid(),win,addr:String(addr).trim(),lat:null,lng:null,approx:false,phone:'',note:'',meters:''},extra||{})}
 async function geocodePoint(p,force){
   const r=await geocodeAddr(p.addr,day().city,force);
-  if(r){p.lat=r.lat;p.lng=r.lng;p.approx=r.approx}else{p.lat=null;p.lng=null;p.approx=false}
+  if(r){p.lat=r.lat;p.lng=r.lng;p.approx=r.approx;p.place=r.place||''}else{p.lat=null;p.lng=null;p.approx=false;p.place=''}
   return !!r;
 }
 async function geocodePending(list){
@@ -1467,7 +1536,31 @@ async function geocodePending(list){
 }
 
 /* ---------- Импорт Excel ---------- */
-function winFromTime(t){const m=String(t==null?'':t).match(/(\d{1,2})/);if(!m)return 'am';const h=+m[1];return h<13?'am':h<17?'pm':'ev'}
+const fmtH=x=>{const h=Math.floor(x+1e-9),m=Math.round((x-h)*60);return m?h+':'+String(m).padStart(2,'0'):String(h)};
+function parseTimeRange(v){
+  if(v==null||v instanceof Date)return null;
+  const s=String(v).replace(/,/g,'.').trim();if(!s)return null;
+  const h=(a,b)=>+a+(b?(+String(b).padEnd(2,'0'))/60:0);
+  let m=/(\d{1,2})(?:[.:](\d{1,2}))?\s*(?:-|–|—|до|по)\s*(\d{1,2})(?:[.:](\d{1,2}))?/i.exec(s);
+  if(m)return {s:h(m[1],m[2]),e:h(m[3],m[4])};
+  m=/(?:^|\s)до\s*(\d{1,2})(?:[.:](\d{1,2}))?/i.exec(s);if(m)return {s:0,e:h(m[1],m[2])};
+  m=/(?:^|\s)(?:с|после)\s*(\d{1,2})(?:[.:](\d{1,2}))?/i.exec(s);if(m)return {s:h(m[1],m[2]),e:24};
+  m=/^(\d{1,2})(?:[.:](\d{1,2}))?$/.exec(s);if(m)return {s:h(m[1],m[2]),e:null};
+  return null;
+}
+/* к какому «времени» города относится адрес; tm — пометка, если время не совпадает со стандартным */
+function assignTime(raw,city){
+  const W=WINSETS[city]||WINSETS['Ангарск'],tr=parseTimeRange(raw);
+  if(!tr)return {win:W[0].id,tm:''};
+  if(tr.e==null){const w=W.find(x=>tr.s>=x.a&&tr.s<x.b)||(tr.s<W[0].a?W[0]:W[W.length-1]);return {win:w.id,tm:''}}
+  let best=null,bo=-1;
+  W.forEach(w=>{const o=Math.max(0,Math.min(tr.e,w.b)-Math.max(tr.s,w.a));if(o>bo+1e-9){bo=o;best=w}});
+  if(bo<=0)best=W.reduce((a,w)=>Math.abs(w.a-tr.s)<Math.abs(a.a-tr.s)?w:a,W[0]);
+  const std=W.some(w=>Math.abs(w.a-tr.s)<.01&&Math.abs(w.b-tr.e)<.01);
+  const txt=tr.s<=0?'до '+fmtH(tr.e):tr.e>=24?'с '+fmtH(tr.s):fmtH(tr.s)+'–'+fmtH(tr.e);
+  return {win:best.id,tm:std?'':txt};
+}
+function assignRows(rows,city){rows.forEach(r=>{const a=assignTime(r.traw,city);r.win=a.win;r.tm=a.tm})}
 function parseDateCell(v){
   if(v instanceof Date&&!isNaN(v)) return v.getFullYear()+'-'+String(v.getMonth()+1).padStart(2,'0')+'-'+String(v.getDate()).padStart(2,'0');
   const s=String(v||'').trim(),m=/^(\d{1,4})[./-](\d{1,2})[./-](\d{1,4})$/.exec(s);if(!m) return null;
@@ -1499,7 +1592,7 @@ function parseWorkbook(buf){
       if(!date&&col.date>=0&&r[col.date]!=null) date=parseDateCell(r[col.date]);
       const sum=a=>a.reduce((t,k)=>t+(Number(r[k])||0),0);
       const ph=phones.map(k=>r[k]).filter(v=>v!=null&&String(v).trim()).map(v=>String(v).trim()).join(', ');
-      out.push({addr,win:winFromTime(r[col.time]),phone:ph,note:col.note>=0&&r[col.note]!=null?String(r[col.note]).trim():'',
+      out.push({addr,traw:col.time>=0?r[col.time]:null,phone:ph,note:col.note>=0&&r[col.note]!=null?String(r[col.note]).trim():'',
         meters:[sum(xv)?'ХВС '+sum(xv):'',sum(gv)?'ГВС '+sum(gv):''].filter(Boolean).join(' · ')});
     }
     const txt=(name+' '+(rows[0]||[]).join(' ')).toLowerCase();
@@ -1511,9 +1604,8 @@ function parseWorkbook(buf){
 }
 function importDialog(res){
   const key=res.date||S.day, exists=(S.days[key]&&S.days[key].points.length)||0;
-  const cnt=WINS.map(w=>w.full+': '+res.rows.filter(r=>r.win===w.id).length).filter((x,i)=>res.rows.some(r=>r.win===WINS[i].id)).join(' · ');
   dlg(`<h2>Загрузить путевой лист</h2>
-    <div>Найдено адресов: <b>${res.rows.length}</b></div><div class="sub">${esc(cnt)}</div>
+    <div>Найдено адресов: <b>${res.rows.length}</b></div><div class="sub" id="iCnt"></div><div class="sub" id="iTm"></div>
     <label class="f" for="iDate">День</label><input type="date" id="iDate" value="${esc(key)}">
     <label class="f" for="iCity">Город</label>
     <select id="iCity">${Object.keys(CITY).map(c=>'<option'+(c===res.city?' selected':'')+'>'+c+'</option>').join('')}</select>
@@ -1522,11 +1614,18 @@ function importDialog(res){
       <button class="btn pri grow" id="iGo">${exists?'Заменить день':'Загрузить и построить'}</button>
       ${exists?'<button class="btn grow" id="iAdd">Добавить к дню</button>':''}
       <button class="btn" id="iNo">Отмена</button></div>`);
+  const upd=()=>{
+    const city=$('#iCity').value;assignRows(res.rows,city);const W=WINSETS[city]||WINSETS['Ангарск'];
+    $('#iCnt').textContent=W.map(w=>w.full+': '+res.rows.filter(r=>r.win===w.id).length).join(' · ');
+    const n=res.rows.filter(r=>r.tm).length;$('#iTm').textContent=n?'Особое время у адресов: '+n+' (будут помечены)':'';
+  };
+  $('#iCity').onchange=upd;upd();
   const go=async replace=>{
     const k=$('#iDate').value||key, city=$('#iCity').value; closeDlg();
-    S.day=k; const d=day(); d.city=city; S.city=city;
-    if(replace){d.points=[];d.routes={}}
-    res.rows.forEach(r=>d.points.push(newPoint(r.addr,r.win,{phone:r.phone,note:r.note,meters:r.meters})));
+    assignRows(res.rows,city);
+    S.day=k; const d=day(); d.city=city; S.city=city;applyWins(city);
+    if(replace){d.points=[];d.routes={};d.allOrder=null}
+    res.rows.forEach(r=>d.points.push(newPoint(r.addr,r.win,{phone:r.phone,note:r.note,meters:r.meters,tm:r.tm})));
     save(); refresh(); await buildAll(true);
   };
   $('#iGo').onclick=()=>go(true); if($('#iAdd'))$('#iAdd').onclick=()=>go(false); $('#iNo').onclick=closeDlg;
@@ -1547,7 +1646,7 @@ $('#file').onchange=async e=>{
   try{importDialog(parseWorkbook(await f.arrayBuffer()))}catch(err){toast('Не удалось прочитать файл: '+err.message)}
   e.target.value='';
 };
-$('#bOpt').onclick=()=>buildAll(true);
+$('#bOpt').onclick=()=>{osrmDownUntil=0;buildAll(true)};
 
 /* ---------- Интерфейс: панель ---------- */
 let tab='routes',endsAdv=false;
@@ -1601,6 +1700,7 @@ function htmlRoutes(){
 function rowHtml(p,i,n,all){
   const role=all?p.arole:p.role;
   const tags=(p.lat==null?'<span class="tag bad">не найден на карте</span>':'')+(p.approx&&p.lat!=null?'<span class="tag">точка примерная</span>':'')
+    +(p.tm?'<span class="tag tm">Время: '+esc(p.tm)+'</span>':'')+(p.place?'<span class="tag pl">'+esc(p.place)+'</span>':'')
     +(role?'<span class="tag rl">'+(role==='start'?'Старт':'Финиш')+'</span>':'')
     +(all?'<span class="tag wb" style="--c:'+col(winObj(p.win))+'">'+winObj(p.win).label+'</span>':'')
     +(p.note?'<span class="tag">'+esc(p.note)+'</span>':'');
@@ -1852,6 +1952,7 @@ function editDialog(p){
   dlg('<h2>Адрес</h2><label class="f" for="eAddr">Адрес</label><input type="text" id="eAddr" value="'+esc(p.addr)+'">'
     +'<div class="sub">'+esc(humanAddr(p.addr,d.city))+'</div>'
     +'<label class="f" for="eWin">Время</label>'+winSelect('eWin',p.win)
+    +'<label class="f" for="eTm">Особое время (если не стандартное)</label><input type="text" id="eTm" value="'+esc(p.tm||'')+'" placeholder="например 13:30–17">'
     +'<label class="f" for="ePh">Телефон</label><input type="text" id="ePh" value="'+esc(p.phone)+'" inputmode="tel">'
     +'<label class="f" for="eNote">Примечание</label><input type="text" id="eNote" value="'+esc(p.note)+'">'
     +'<div class="row" style="margin-top:12px"><button class="btn pri grow" id="eSave">Сохранить</button><button class="btn grow" id="eRe">Найти заново</button><button class="btn grow" id="eMap">Указать на карте</button></div>'
@@ -1862,7 +1963,7 @@ function editDialog(p){
   $('#eNo').onclick=closeDlg;
   $('#eSave').onclick=async()=>{
     const a=$('#eAddr').value.trim()||p.addr,w=$('#eWin').value,oldW=p.win,changed=a!==p.addr;
-    p.addr=a;if(w!==oldW)p.role=null;p.win=w;p.phone=$('#ePh').value.trim();p.note=$('#eNote').value.trim();closeDlg();busy('Сохраняю…');
+    p.addr=a;if(w!==oldW)p.role=null;p.win=w;p.phone=$('#ePh').value.trim();p.note=$('#eNote').value.trim();p.tm=$('#eTm').value.trim();closeDlg();busy('Сохраняю…');
     try{if(changed){const ok=await geocodePoint(p,true);if(!ok)toast('Адрес не найден. Укажите точку на карте.')}save();
       await routeWindow(w);if(oldW!==w)await routeWindow(oldW)}catch(e){toast('Нет связи с геокодером')}
     busy(null);refresh()};
@@ -1918,7 +2019,7 @@ async function setRole(p,v){
 /* ---------- Экспорт: картинка и список ---------- */
 function listText(){
   const d=day();let out='Маршрут на '+fmtDate(S.day)+' ('+d.city+')\n';
-  const line=(p,i,all)=>(i+1)+'. '+p.addr+(all?' ['+winObj(p.win).label+']':'')+(p.phone?'  '+p.phone:'')+(p.note?'  ('+p.note+')':'')+(p.calls&&p.calls.length?'  звонил: '+p.calls.map(hhmm).join(', '):'')+(p.done?'  [сделан]':'')+'\n';
+  const line=(p,i,all)=>(i+1)+'. '+p.addr+(p.tm?'  ⏱ '+p.tm:'')+(all?' ['+winObj(p.win).label+']':'')+(p.phone?'  '+p.phone:'')+(p.note?'  ('+p.note+')':'')+(p.calls&&p.calls.length?'  звонил: '+p.calls.map(hhmm).join(', '):'')+(p.done?'  [сделан]':'')+'\n';
   if(d.allOn){const pts=allPts(),r=d.routes.all;out+='\n'+ALLW.full+' — '+pts.length+' адр.'+(r?', '+km(r.dist)+' км':'')+'\n';pts.forEach((p,i)=>{out+=line(p,i,true)});return out.trim()}
   WINS.forEach(w=>{const pts=winPts(w.id);if(!pts.length)return;const r=d.routes[w.id];
     out+='\n'+w.full+' — '+pts.length+' адр.'+(r?', '+km(r.dist)+' км':'')+'\n';
@@ -1996,7 +2097,7 @@ window.addEventListener('appinstalled',()=>{installEv=null;toast('Приложе
 if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register('sw.js').catch(()=>{})}
 applyPanel();applyNotesClass();refresh();fit();
 window.addEventListener('resize',()=>map.invalidateSize());
-window.__app={S:()=>S,map,parseWorkbook,solveOpen,parseAddr,refresh,optimizeAll,optimizeChain,allPts};
+window.__app={S:()=>S,map,parseWorkbook,solveOpen,parseAddr,refresh,optimizeAll,optimizeChain,allPts,splitPlace,assignTime,assignRows,humanAddr,WINS,geocodeAddr};
 })();
 </script>
 </body>
