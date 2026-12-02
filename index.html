@@ -860,6 +860,8 @@ textarea{min-height:90px;resize:vertical}
 .leaflet-popup-content b{display:block;font-size:14px}
 .legend-hint{font-size:12px;color:var(--muted);margin:2px 0 8px}
 .ends-strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;border:1px solid var(--line);border-radius:12px;padding:7px 8px 7px 10px;margin:0 0 8px;background:var(--surface)}
+.ends-strip.addbar{border:0;padding:0;background:none}
+.ends-strip.addbar .btn{width:100%}
 .ends-strip .es{flex:1 1 150px;min-width:0;display:flex;flex-direction:column;gap:1px;font-size:13px;color:var(--muted)}
 .ends-strip .es b{color:var(--ink);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;max-width:100%;vertical-align:bottom}
 </style>
@@ -955,7 +957,9 @@ S.start=S.start||null; S.finish=S.finish||null; S.finishMode=S.finishMode||'none
 S.wcfg=S.wcfg||{};
 const WDEF={am:{start:'general',finish:'none'},pm:{start:'prev',finish:'none'},ev:{start:'prev',finish:'none'}};
 WINS.forEach(w=>{S.wcfg[w.id]=Object.assign({},WDEF[w.id],S.wcfg[w.id]||{})});
-S.acfg=Object.assign({start:'general',finish:'none'},S.acfg||{});
+S.acfg={start:'general',finish:'none'};
+S.start=null;S.finish=null;S.finishMode='none';
+WINS.forEach(w=>{S.wcfg[w.id]=Object.assign({},WDEF[w.id])});
 Object.values(S.days).forEach(dd=>{const seen=new Set();dd.points=(dd.points||[]).filter(p=>{if(!p||seen.has(p.id))return false;seen.add(p.id);return true})});
 let GCACHE=loadJSON(GC,{});
 const save=()=>saveJSON(LS,S);
@@ -1528,7 +1532,7 @@ function importDialog(res){
   $('#iGo').onclick=()=>go(true); if($('#iAdd'))$('#iAdd').onclick=()=>go(false); $('#iNo').onclick=closeDlg;
 }
 async function buildAll(doFit){
-  const d=day(); if(!S.start) toast('Старт не задан: маршрут начнётся с первого адреса. Задайте его на вкладке «Старт и финиш».');
+  const d=day();
   const fail=await geocodePending(d.points.filter(p=>p.lat==null));
   if(fail<0){busy(null);refresh();return}
   busy('Строю маршруты…');let rr=await optimizeChain();if(d.allOn)rr=await optimizeAll();const road=rr.road;
@@ -1571,29 +1575,15 @@ $('#chips').onclick=async e=>{const b=e.target.closest('.chip');if(!b)return;
 function renderPanel(){
   document.querySelectorAll('.tab').forEach(t=>t.setAttribute('aria-selected',t.dataset.tab===tab));
   const b=$('#pbody'),st=b.scrollTop,same=renderPanel.last===tab;renderPanel.last=tab;
-  if(tab==='routes') b.innerHTML=htmlRoutes(); else if(tab==='ends') b.innerHTML=htmlEnds(); else b.innerHTML=htmlDays();
+  if(tab==='routes') b.innerHTML=htmlRoutes(); else b.innerHTML=htmlDays();
   if(same)b.scrollTop=st;
-  if(tab==='ends')updPerm();
-}
-function updPerm(){
-  const el=$('#permState');if(!el)return;
-  if(isFilePage()){el.textContent='Страница открыта как файл. Chrome не разрешает ей геопозицию и не показывает запрос, поэтому в настройках сайта её нет. Старт и финиш можно задать адресом, координатами (например 52.5401, 103.8870) или точкой на карте. GPS заработает, когда страница будет открыта по ссылке https.';return}
-  const base='Разрешение на геопозицию относится только к адресу этой страницы. Запрос появляется, только когда вы нажимаете кнопку GPS. В окне запроса выберите «Только в этот раз», если не хотите его сохранять.';
-  if(!navigator.permissions||!navigator.permissions.query){el.textContent=base;return}
-  navigator.permissions.query({name:'geolocation'}).then(r=>{
-    const s={granted:'сейчас разрешено',denied:'сейчас запрещено, включите в настройках сайта (значок слева в адресной строке → Разрешения)',prompt:'пока не запрашивалось'}[r.state]||'';
-    el.textContent=base+' Для этой страницы: '+s+'.';
-  }).catch(()=>{el.textContent=base});
 }
 function endsStrip(){
-  const lab=x=>x?esc(x.label||'точка на карте'):'не задан';
-  const fin=S.finishMode==='same'?'= старт':S.finishMode==='custom'?lab(S.finish):'нет';
-  return '<div class="ends-strip"><div class="es"><span>Старт: <b>'+lab(S.start)+'</b></span><span>Финиш: <b>'+fin+'</b></span></div>'
-    +'<button class="btn sm" data-a="goEnds">Изменить</button><button class="btn sm pri" data-a="add">+ Адрес</button></div>';
+  return '<div class="ends-strip addbar"><button class="btn pri" data-a="add">+ Адрес</button></div>';
 }
 function htmlRoutes(){
   const d=day();
-  const hint='<div class="legend-hint">Зажмите адрес в списке или точку на карте и перетащите. Меню ⋮ у адреса: старт или финиш.</div>';
+  const hint='<div class="legend-hint">Зажмите адрес в списке или точку на карте и перетащите. Меню ⋮ у адреса: сделать его стартом или финишем. Чтобы начать с дома, добавьте его как адрес и сделайте стартом.</div>';
   const head=endsStrip()+hint;
   const meta=(pts,r)=>'<span class="meta">'+pts.length+' адр.'+(pts.some(x=>x.done)?', осталось '+pts.filter(x=>!x.done).length:'')+(r?' · '+km(r.dist)+' км'+(r.fallback?' (по прямой)':''):'')+'</span>';
   const empty='<div class="empty">Адресов нет. Загрузите Excel или добавьте адрес.</div>';
@@ -1629,9 +1619,7 @@ $('#pbody').addEventListener('click',async e=>{
   const d=day(),p=id&&d.points.find(x=>x.id===id);
   if(a==='opt'){busy('Строю маршрут…');const w=el.dataset.w;try{if(winPts(w).some(x=>x.lat==null))await geocodePending(winPts(w).filter(x=>x.lat==null));await optimizeChain([w])}finally{busy(null);refresh()}}
   else if(a==='add'){const d0=day();addDialog(d0.allOn?'am':(WINS.find(w=>d0.vis[w.id])||WINS[0]).id)}
-  else if(a==='goEnds'){tab='ends';renderPanel();$('#pbody').scrollTop=0}
-  else if(a==='goRoutes'){tab='routes';renderPanel()}
-  else if(a==='adv'){endsAdv=!endsAdv;renderPanel()}
+
   else if(a==='focus'&&p){if(p.lat!=null){d.vis[p.win]=true;save();drawMap();renderChips();map.setView([p.lat,p.lng],Math.max(map.getZoom(),16));
       layer.eachLayer(l=>{if(l.getLatLng&&Math.abs(l.getLatLng().lat-p.lat)<1e-9&&Math.abs(l.getLatLng().lng-p.lng)<1e-9&&l.openPopup)l.openPopup()})}else editDialog(p)}
   else if(a==='role'&&p)roleMenu(el,p);
@@ -1772,48 +1760,6 @@ let justDragged=false,rowDragging=false;
   });
 })();
 
-function ptBlock(tt,title,pt){
-  const id='q_'+tt.replace(':','_');
-  return '<div class="card"><h3>'+title+'</h3><div class="cur">'+(pt?esc(pt.label||'точка')+' ('+pt.lat.toFixed(4)+', '+pt.lng.toFixed(4)+')':'не задана')+'</div>'
-    +'<div class="row"><input class="grow" type="text" id="'+id+'" placeholder="Адрес или координаты: 52.5401, 103.8870" aria-label="Адрес">'
-    +'<button class="btn" data-a="setT" data-t="'+tt+'">Найти</button></div>'
-    +'<div class="row" style="margin-top:6px"><button class="btn" data-a="gpsT" data-t="'+tt+'">Где я сейчас (GPS)</button><button class="btn" data-a="mapT" data-t="'+tt+'">Указать на карте</button>'
-    +(pt?'<button class="btn danger" data-a="clrT" data-t="'+tt+'">Убрать</button>':'')+'</div></div>';
-}
-function sel(w,k,opts,cur){return '<select data-wc="'+w+'" data-k="'+k+'" aria-label="'+(k==='start'?'Старт':'Финиш')+'">'+opts.map(o=>'<option value="'+o[0]+'"'+(o[0]===cur?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>'}
-function htmlEnds(){
-  const fm=S.finishMode;
-  return '<div class="row" style="margin:0 0 8px"><button class="btn sm" data-a="goRoutes">← К маршрутам</button><b>Старт и финиш</b></div>'
-    +'<div class="legend-hint">Общие точки (дом, база). Старт или финиш конкретного адреса выбирается в меню ⋮ у адреса. Точки можно перемещать на карте: зажмите и ведите.</div>'
-    +'<div class="legend-hint">«Где я сейчас» включает GPS на несколько секунд. Кнопка «GPS» на карте включает постоянное слежение: оно расходует заряд, поэтому по умолчанию выключено.</div>'
-    +'<div class="legend-hint" id="permState"></div>'
-    +ptBlock('start','Общий старт',S.start)
-    +'<div class="card"><h3>Общий финиш</h3><div class="row" style="flex-direction:column;align-items:flex-start;gap:4px">'
-    +'<label><input type="radio" name="fmode" value="none"'+(fm==='none'?' checked':'')+'> Нет</label>'
-    +'<label><input type="radio" name="fmode" value="same"'+(fm==='same'?' checked':'')+'> Вернуться на общий старт</label>'
-    +'<label><input type="radio" name="fmode" value="custom"'+(fm==='custom'?' checked':'')+'> Своя точка</label></div></div>'
-    +(fm==='custom'?ptBlock('finish','Точка общего финиша',S.finish):'')
-    +'<button class="btn" style="margin:10px 0 6px" data-a="adv" aria-expanded="'+endsAdv+'">Дополнительно: для каждого времени '+(endsAdv?'▴':'▾')+'</button>'
-    +(endsAdv?(''
-    +'<h3 style="margin:14px 0 6px;font-size:14px">Один маршрут на все времена</h3>'
-    +'<section class="win" style="--c:'+col(ALLW)+'"><div class="wh"><b>Все времена вместе</b></div><div style="padding:0 10px 10px">'
-    +'<label class="f">Старт</label><select data-ac="start" aria-label="Старт">'+[['general','От общего старта'],['custom','Своя точка']].map(o=>'<option value="'+o[0]+'"'+(o[0]===S.acfg.start?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>'
-    +(S.acfg.start==='custom'?ptBlock('as','Старт общего маршрута',S.acfg.startPt):'')
-    +'<label class="f">Финиш</label><select data-ac="finish" aria-label="Финиш">'+[['none','Без финиша (на последнем адресе)'],['general','На общий финиш'],['custom','Своя точка']].map(o=>'<option value="'+o[0]+'"'+(o[0]===S.acfg.finish?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>'
-    +(S.acfg.finish==='custom'?ptBlock('af','Финиш общего маршрута',S.acfg.finishPt):'')
-    +'<div class="legend-hint" style="margin-top:8px">Работает, когда включена плашка «Все вместе». Времена тогда не учитываются: маршрут строится по всем адресам сразу. Любой адрес можно назначить стартом или финишем через меню ⋮ в списке.</div>'
-    +'</div></section>'
-    +'<h3 style="margin:14px 0 6px;font-size:14px">Для каждого времени отдельно</h3>'
-    +WINS.map(w=>{const c=S.wcfg[w.id];
-      return '<section class="win" style="--c:'+col(w)+'"><div class="wh"><b>'+w.full+'</b></div><div style="padding:0 10px 10px">'
-        +'<div class="row" style="margin-top:8px"><button class="btn sm" data-a="gpsT" data-t="ws:'+w.id+'">Старт: где я сейчас</button><button class="btn sm" data-a="gpsT" data-t="wf:'+w.id+'">Финиш: где я сейчас</button></div>'
-        +'<label class="f">Старт</label>'+sel(w.id,'start',[['general','От общего старта'],['prev','От конца предыдущего времени'],['custom','Своя точка']],c.start)
-        +(c.start==='custom'?ptBlock('ws:'+w.id,'Старт '+w.full,c.startPt):'')
-        +'<label class="f">Финиш</label>'+sel(w.id,'finish',[['none','Без финиша (на последнем адресе)'],['general','На общий финиш'],['custom','Своя точка']],c.finish)
-        +(c.finish==='custom'?ptBlock('wf:'+w.id,'Финиш '+w.full,c.finishPt):'')
-        +'</div></section>'}).join('')
-    +'<div class="legend-hint">«От конца предыдущего времени»: маршрут начинается там, где закончился предыдущий. Предыдущий при этом подбирается так, чтобы закончиться рядом с первым адресом следующего. Выберите «От общего старта», чтобы строить время отдельно. После смены настроек нажмите «Оптимизировать».</div>'):'');
-}
 function htmlDays(){
   const keys=Object.keys(S.days).filter(k=>S.days[k].points.length||k===S.day).sort().reverse();
   const inst=isStandalone()?'<div class="cur">Страница уже запущена как приложение.</div>'
