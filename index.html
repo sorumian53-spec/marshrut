@@ -11,6 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Маршрут">
 <title>Маршрут поверки</title>
+<!-- версия 2.0 -->
 <style>/* required styles */
 
 .leaflet-pane,
@@ -765,7 +766,7 @@ button{cursor:pointer}
 #pbody.reorder .legend-hint,#pbody.reorder .ends-strip{height:0;margin:0;padding:0;border-width:0;opacity:0;overflow:hidden}
 #pbody.reorder .win li,#pbody.reorder .win .wh{overflow:hidden}
 #pbody.reorder .win li{padding:5px 8px 5px 10px;align-items:flex-start}
-#pbody.reorder .win li .sub,#pbody.reorder .win li .tag,#pbody.reorder .win li .calls,#pbody.reorder .win li .mv,#pbody.reorder .win li .li-act{display:none}
+#pbody.reorder .win li .noteinp,#pbody.reorder .win li .nchips,#pbody.reorder .win li .sub,#pbody.reorder .win li .tag,#pbody.reorder .win li .calls,#pbody.reorder .win li .mv,#pbody.reorder .win li .li-act{display:none}
 #pbody.reorder .win li .n{flex-basis:22px;height:22px;font-size:12px;margin-top:0}
 #pbody.reorder .win li .ad{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #pbody.reorder .win .wh{padding-top:5px;padding-bottom:3px}
@@ -845,6 +846,13 @@ textarea{min-height:90px;resize:vertical}
 @media (prefers-color-scheme:dark){.call.called{color:#062a27}.leaflet-container a.call.called{color:#062a27}}
 .pin .cdot{position:absolute;right:-7px;bottom:-7px;width:14px;height:14px;border-radius:50%;background:var(--called);border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.5)}
 .clog{font-size:11px;line-height:1.2;color:var(--muted);align-self:center;cursor:pointer;max-width:100%}
+.noteinp{width:100%;margin-top:6px;min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:0 9px;font-size:14px}
+.nchips{display:none;flex-wrap:wrap;gap:5px;margin-top:5px}
+.win li:focus-within .nchips{display:flex}
+.nchip{border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:999px;padding:4px 10px;font-size:12.5px;min-height:30px}
+.seg{display:flex;gap:0;margin-top:6px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{flex:1;min-height:34px;border:0;background:var(--surface);color:var(--muted);font-size:13px;font-weight:650}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--surface)}
 .donebtn{min-height:36px;padding:0 12px;border-radius:8px;border:2px solid var(--ok);background:var(--surface);color:var(--ok);font-weight:700;font-size:13.5px}
 .donebtn.on{background:var(--ok);color:#fff}
 @media (prefers-color-scheme:dark){.donebtn.on{color:#0b1a10}}
@@ -869,7 +877,8 @@ textarea{min-height:90px;resize:vertical}
 .legend-hint{font-size:12px;color:var(--muted);margin:2px 0 8px}
 .ends-strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;border:1px solid var(--line);border-radius:12px;padding:7px 8px 7px 10px;margin:0 0 8px;background:var(--surface)}
 .ends-strip.addbar{border:0;padding:0;background:none}
-.ends-strip.addbar .btn{width:100%}
+.ends-strip.addbar{display:block}
+.ends-strip.addbar>.btn{width:100%}
 .ends-strip .es{flex:1 1 150px;min-width:0;display:flex;flex-direction:column;gap:1px;font-size:13px;color:var(--muted)}
 .ends-strip .es b{color:var(--ink);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;max-width:100%;vertical-align:bottom}
 </style>
@@ -935,6 +944,7 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
 (function(){
 'use strict';
 const $=(s,r)=>(r||document).querySelector(s);
+const APP_VERSION='2.0';
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const uid=()=>Math.random().toString(36).slice(2,9);
@@ -969,7 +979,7 @@ function loadJSON(k,def){try{const v=localStorage.getItem(k);return v?JSON.parse
 function saveJSON(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 let S=loadJSON(LS,null)||{};
 S.day=S.day||todayStr(); S.days=S.days||{}; S.city=S.city||'Ангарск';
-S.ui=Object.assign({ph:0.42,notes:true},S.ui||{});
+S.ui=Object.assign({ph:0.42,notes:true,opt:'dist'},S.ui||{});
 S.start=S.start||null; S.finish=S.finish||null; S.finishMode=S.finishMode||'none';
 S.wcfg=S.wcfg||{};
 const WDEF={am:{start:'general',finish:'none'},pm:{start:'prev',finish:'none'},ev:{start:'prev',finish:'none'}};
@@ -992,6 +1002,8 @@ const winPts=w=>day().points.filter(p=>p.win===w);
 const fmtDate=k=>{const [y,m,d]=k.split('-');return d+'.'+m+'.'+y};
 const weekday=k=>['вс','пн','вт','ср','чт','пт','сб'][new Date(k+'T12:00:00').getDay()];
 const km=m=>(m/1000).toFixed(1).replace('.',',');
+const fmtDur=s=>{const m=Math.round(s/60);return m<60?m+' мин':Math.floor(m/60)+' ч '+String(m%60).padStart(2,'0')+' мин'};
+const routeInfo=r=>r?' · '+km(r.dist)+' км'+(r.dur?' · '+(r.fallback?'~':'')+fmtDur(r.dur):'')+(r.fallback?' (по прямой)':''):'';
 function finishPoint(){
   if(S.finishMode==='same') return S.start;
   if(S.finishMode==='custom') return S.finish;
@@ -1145,12 +1157,14 @@ async function fetchJ(url,ms){
 }
 async function distMatrix(nodes){
   const hv=nodes.map(a=>nodes.map(b=>hav(a,b)*1.35));
-  if(!osrmUp())return {m:hv,road:false};
+  if(!osrmUp())return {m:S.ui.opt==='time'?hv.map(r=>r.map(v=>v/8.3)):hv,road:false};
   try{
     const s=nodes.map(n=>n.lng.toFixed(6)+','+n.lat.toFixed(6)).join(';');
-    const j=await fetchJ(OSRM+'/table/v1/driving/'+s+'?annotations=distance',9000); if(!j.distances) throw 0;
-    return {m:j.distances.map((row,i)=>row.map((v,k)=>v==null?hv[i][k]:v)),road:true};
-  }catch(e){osrmDownUntil=Date.now()+45000;return {m:hv,road:false}}
+    const j=await fetchJ(OSRM+'/table/v1/driving/'+s+'?annotations=distance,duration',9000); if(!j.distances) throw 0;
+    const m=j.distances.map((row,i)=>row.map((v,k)=>v==null?hv[i][k]:v));
+    const tm=j.durations?j.durations.map((row,i)=>row.map((v,k)=>v==null?hv[i][k]/8.3:v)):m.map(r=>r.map(v=>v/8.3));
+    return {m:S.ui.opt==='time'?tm:m,road:true};
+  }catch(e){osrmDownUntil=Date.now()+45000;return {m:S.ui.opt==='time'?hv.map(r=>r.map(v=>v/8.3)):hv,road:false}}
 }
 function solveOpen(D,tries){tries=tries||80;
   const n=D.length; if(n<=3) return [...Array(n).keys()];
@@ -1297,7 +1311,7 @@ async function routeOne(w){
       r={sig,coords:rt.geometry.coordinates.map(x=>[x[1],x[0]]),dist:rt.distance,dur:rt.duration,fallback:false}}
   }catch(e){osrmDownUntil=Date.now()+45000}
   if(!r){let dist=0;for(let i=0;i<wp.length-1;i++)dist+=hav(wp[i],wp[i+1]);
-    r={sig,coords:wp.map(p=>[p.lat,p.lng]),dist:dist*1.35,dur:0,fallback:true}}
+    r={sig,coords:wp.map(p=>[p.lat,p.lng]),dist:dist*1.35,dur:dist*1.35/8.3,fallback:true}}
   d.routes[w]=r;save();
 }
 async function routeAll(){await Promise.all(WINS.map(w=>routeOne(w.id)));if(day().allOn)await routeOne('all')}
@@ -1477,6 +1491,41 @@ function assignTarget(t,pt){
 }
 function setMode(m,text){mode=m;$('#banner').classList.toggle('on',!!m);$('#bannerText').textContent=text||'';
   map.getContainer().style.cursor=m?'crosshair':''}
+async function reverseGeo(ll){
+  return queued(async()=>{
+    const wait=1100-(Date.now()-lastReq);if(wait>0)await sleep(wait);lastReq=Date.now();
+    const r=await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&accept-language=ru&lat='+ll.lat+'&lon='+ll.lng);
+    if(!r.ok)throw new Error('http '+r.status);return r.json();
+  });
+}
+const OSMK={house_number:'дом',road:'улица',suburb:'район',quarter:'квартал',neighbourhood:'микрорайон',residential:'жилой район',village:'посёлок',hamlet:'посёлок',town:'город',city:'город',city_district:'округ',postcode:'индекс'};
+function whatHere(ll,pop){
+  const set=h=>pop.setContent('<div class="wh2">'+h+'</div>');
+  set('Смотрю, что здесь…');
+  reverseGeo(ll).then(j=>{
+    if(!j||j.error){set('<b>Адрес не найден</b><div class="sub">В OpenStreetMap в этом месте нет ни здания, ни адреса.</div>');return}
+    const a=j.address||{},d=L.latLng(+j.lat,+j.lon).distanceTo(ll);
+    const title=[a.road||a.pedestrian||a.residential||a.neighbourhood||'',a.house_number||''].filter(Boolean).join(' ')||j.name||'Без адреса';
+    const rows=Object.keys(OSMK).filter(k=>a[k]).map(k=>'<div class="sub">'+OSMK[k]+': '+esc(a[k])+'</div>').join('');
+    set('<b>'+esc(title)+'</b>'+(a.house_number?'':'<div class="sub">Номер дома в OpenStreetMap не указан.</div>')
+      +(d>30?'<div class="sub">Ближайший найденный объект, в '+Math.round(d)+' м от точки.</div>':'')+rows+'<div class="sub">'+esc(j.type||'')+(j.category?' ('+esc(j.category)+')':'')+'</div>');
+  }).catch(()=>set('Не удалось получить адрес. Проверьте интернет.'));
+}
+let lastWh=0;
+{const c=map.getContainer();let tm=0,sx=0,sy=0;
+  const stop=()=>{clearTimeout(tm);tm=0};
+  c.addEventListener('pointerdown',e=>{
+    if(e.button>0||e.target.closest('.leaflet-marker-icon,.leaflet-popup,.leaflet-control,.pin'))return;
+    sx=e.clientX;sy=e.clientY;stop();
+    tm=setTimeout(()=>{tm=0;if(mode)return;const ll=map.mouseEventToLatLng({clientX:sx,clientY:sy});map.fire('contextmenu',{latlng:ll})},650)});
+  c.addEventListener('pointermove',e=>{if(tm&&Math.hypot(e.clientX-sx,e.clientY-sy)>10)stop()});
+  ['pointerup','pointercancel','pointerleave'].forEach(n=>c.addEventListener(n,stop));
+}
+map.on('contextmenu',e=>{
+  if(mode||Date.now()-lastWh<800)return;lastWh=Date.now();
+  const pop=L.popup({closeButton:true,autoPan:true,maxWidth:260,className:'whpop',closeOnClick:false}).setLatLng(e.latlng).setContent('<div class="wh2"><button class="btn pri" data-mm="what">Что здесь?</button></div>').openOn(map);
+  const el=pop.getElement();if(el)el.addEventListener('click',ev=>{if(ev.target.closest('[data-mm=what]'))whatHere(e.latlng,pop)});
+});
 map.on('click',async e=>{
   if(!mode){if(selId){selId=null;drawMap();renderPanel()}return}
   const m=mode, ll=e.latlng; setMode(null); setSize(1);
@@ -1515,7 +1564,7 @@ document.addEventListener('visibilitychange',()=>{if(!gpsOn)return;if(document.h
 function telHref(s){let d=String(s).replace(/\D/g,'');if(d.length===11&&(d[0]==='8'||d[0]==='7'))d='7'+d.slice(1);else if(d.length===10)d='7'+d;return '+'+d}
 function fmtPhone(s){const d=String(s).replace(/\D/g,'');return d.length===11?d[0]+' '+d.slice(1,4)+' '+d.slice(4,7)+'-'+d.slice(7,9)+'-'+d.slice(9):String(s)}
 function phoneList(s){return String(s||'').split(/[,;]/).map(x=>x.trim()).filter(Boolean)}
-function callLinks(s){return phoneList(s).map(ph=>'<br><a class="call" href="tel:'+telHref(ph)+'">Позвонить · '+esc(fmtPhone(ph))+'</a>').join('')}
+function callLinks(s){return phoneList(s).map(ph=>'<br><a class="call" href="tel:'+telHref(ph)+'">'+esc(fmtPhone(ph))+'</a>').join('')}
 const hhmm=ts=>{const d=new Date(ts);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
 function logCall(p){(p.calls=p.calls||[]).push(Date.now());save()}
 function callLog(p){const c=p.calls||[];if(!c.length)return '';
@@ -1678,13 +1727,22 @@ function renderPanel(){
   if(same)b.scrollTop=st;
 }
 function endsStrip(){
-  return '<div class="ends-strip addbar"><button class="btn pri" data-a="add">+ Адрес</button></div>';
+  return '<div class="ends-strip addbar"><button class="btn pri" data-a="add">+ Адрес</button>'
+    +'<div class="seg" role="group" aria-label="Оптимизировать"><button data-a="optmode" data-v="dist" aria-pressed="'+(S.ui.opt!=='time')+'">Короче по расстоянию</button><button data-a="optmode" data-v="time" aria-pressed="'+(S.ui.opt==='time')+'">Быстрее по времени</button></div></div>';
+}
+let NOTES=[];
+function topNotes(){
+  const c=new Map();
+  Object.values(S.days).forEach(dd=>(dd.points||[]).forEach(p=>{const n=String(p.note||'').trim();if(!n)return;const k=n.toLowerCase();const e=c.get(k);if(e)e.n++;else c.set(k,{t:n,n:1})}));
+  const out=[...c.values()].sort((a,b)=>b.n-a.n).slice(0,6).map(x=>x.t);
+  if(!out.some(x=>x.toLowerCase()==='позвонить за 30 минут'))out.push('позвонить за 30 минут');
+  return out.slice(0,6);
 }
 function htmlRoutes(){
-  const d=day();
+  const d=day();NOTES=topNotes();
   const hint='<div class="legend-hint">Зажмите адрес в списке или точку на карте и перетащите. Меню ⋮ у адреса: сделать его стартом или финишем. Чтобы начать с дома, добавьте его как адрес и сделайте стартом.</div>';
   const head=endsStrip()+hint;
-  const meta=(pts,r)=>'<span class="meta">'+pts.length+' адр.'+(pts.some(x=>x.done)?', осталось '+pts.filter(x=>!x.done).length:'')+(r?' · '+km(r.dist)+' км'+(r.fallback?' (по прямой)':''):'')+'</span>';
+  const meta=(pts,r)=>'<span class="meta">'+pts.length+' адр.'+(pts.some(x=>x.done)?', осталось '+pts.filter(x=>!x.done).length:'')+routeInfo(r)+'</span>';
   const empty='<div class="empty">Адресов нет. Загрузите Excel или добавьте адрес.</div>';
   if(d.allOn){
     const pts=allPts();
@@ -1703,14 +1761,16 @@ function rowHtml(p,i,n,all){
     +(p.tm?'<span class="tag tm">Время: '+esc(p.tm)+'</span>':'')+(p.place?'<span class="tag pl">'+esc(p.place)+'</span>':'')
     +(role?'<span class="tag rl">'+(role==='start'?'Старт':'Финиш')+'</span>':'')
     +(all?'<span class="tag wb" style="--c:'+col(winObj(p.win))+'">'+winObj(p.win).label+'</span>':'')
-    +(p.note?'<span class="tag">'+esc(p.note)+'</span>':'');
+    ;
   const was=p.calls&&p.calls.length>0;
-  const calls=phoneList(p.phone).map(ph=>'<a class="call'+(was?' called':'')+'" href="tel:'+telHref(ph)+'">'+(was?'✓ ':'')+'Позвонить · '+esc(fmtPhone(ph))+'</a>').join('')
+  const calls=phoneList(p.phone).map(ph=>'<a class="call'+(was?' called':'')+'" href="tel:'+telHref(ph)+'">'+(was?'✓ ':'')+esc(fmtPhone(ph))+'</a>').join('')
     +'<button class="donebtn'+(p.done?' on':'')+'" data-a="done" aria-pressed="'+!!p.done+'">'+(p.done?'Сделал ✓':'Сделал')+'</button>'+callLog(p);
   return '<li data-id="'+p.id+'" class="'+(p.done?'done ':'')+(p.id===selId?'sel':'')+'"><span class="n'+(p.lat==null?' nl':'')+'">'+(i+1)+'</span>'
     +'<div class="li-main"><div data-a="focus"><div class="ad">'+esc(p.addr)+'</div>'
     +(p.meters?'<div class="sub">'+esc(p.meters)+'</div>':'')+tags+'</div>'
-    +'<div class="calls">'+calls+'</div></div>'
+    +'<div class="calls">'+calls+'</div>'
+    +'<input class="noteinp" type="text" data-note placeholder="Примечание" value="'+esc(p.note||'')+'" autocomplete="off" enterkeyhint="done" maxlength="120" aria-label="Примечание">'
+    +'<div class="nchips">'+NOTES.filter(n=>n!==p.note).map(n=>'<button class="nchip" type="button" data-a="nchip" data-v="'+esc(n)+'">'+esc(n)+'</button>').join('')+'</div></div>'
     +'<div class="li-act"><button class="ib" data-a="role" aria-label="Старт или финиш" aria-haspopup="menu">⋮</button><button class="ib" data-a="edit" aria-label="Изменить">✎</button>'
     +'<button class="ib" data-a="del" aria-label="Удалить">✕</button></div></li>';
 }
@@ -1723,6 +1783,8 @@ $('#pbody').addEventListener('click',async e=>{
   else if(a==='focus'&&p){if(p.lat!=null){d.vis[p.win]=true;save();drawMap();renderChips();map.setView([p.lat,p.lng],Math.max(map.getZoom(),16));
       layer.eachLayer(l=>{if(l.getLatLng&&Math.abs(l.getLatLng().lat-p.lat)<1e-9&&Math.abs(l.getLatLng().lng-p.lng)<1e-9&&l.openPopup)l.openPopup()})}else editDialog(p)}
   else if(a==='role'&&p)roleMenu(el,p);
+  else if(a==='nchip')window.__noteChip(el);
+  else if(a==='optmode'){const v=el.dataset.v;if(S.ui.opt!==v){S.ui.opt=v;save();renderPanel();busy('Перестраиваю по '+(v==='time'?'времени':'расстоянию')+'…');try{osrmDownUntil=0;await optimizeChain();if(d.allOn)await optimizeAll()}finally{busy(null);refresh()}}}
   else if(a==='optAll'){busy('Строю общий маршрут…');try{if(allPts().some(x=>x.lat==null))await geocodePending(allPts().filter(x=>x.lat==null));await optimizeAll()}finally{busy(null);refresh()}}
   else if(a==='edit'&&p)editDialog(p);
   else if(a==='del'&&p)confirmDlg('Удалить адрес «'+p.addr+'» из маршрута?','Удалить',()=>delPoint(p));
@@ -1757,6 +1819,15 @@ $('#pbody').addEventListener('click',e=>{
   const box=a.parentNode,tmp=document.createElement('div');tmp.innerHTML=callLog(p);const old=box.querySelector('.clog');
   if(old)old.replaceWith(tmp.firstChild);else{const db=box.querySelector('.donebtn');if(db)db.after(tmp.firstChild);else box.append(tmp.firstChild)}
 });
+{let nt=0;
+  const noteOf=el=>{const li=el.closest('li');return li&&day().points.find(x=>x.id===li.dataset.id)};
+  const commit=()=>{clearTimeout(nt);save();drawMap()};
+  $('#pbody').addEventListener('input',e=>{const el=e.target;if(!el.matches||!el.matches('.noteinp'))return;const p=noteOf(el);if(!p)return;p.note=el.value.trim();clearTimeout(nt);nt=setTimeout(commit,600)});
+  $('#pbody').addEventListener('focusout',e=>{if(e.target.matches&&e.target.matches('.noteinp')&&nt)commit()});
+  $('#pbody').addEventListener('pointerdown',e=>{if(e.target.closest&&e.target.closest('.nchip'))e.preventDefault()});
+  $('#pbody').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches&&e.target.matches('.noteinp'))e.target.blur()});
+  window.__noteChip=(el)=>{const p=noteOf(el);if(!p)return;p.note=el.dataset.v;const inp=el.closest('li').querySelector('.noteinp');inp.value=p.note;commit()};
+}
 $('#pbody').addEventListener('change',async e=>{
   if(e.target.name==='fmode'){S.finishMode=e.target.value;save();await routeAll();refresh()}
   else if(e.target.dataset.wc){S.wcfg[e.target.dataset.wc][e.target.dataset.k]=e.target.value;save();await routeAll();refresh()}
@@ -1867,6 +1938,7 @@ function htmlDays(){
     :'<div class="cur">Откройте страницу по ссылке https (не как файл). В Chrome: меню ⋮ → «Добавить на главный экран» → «Установить». Кнопка установки появится здесь сама, когда браузер её разрешит.</div>';
   return '<div class="card"><h3>Как приложение</h3>'+inst+'</div>'
     +'<div class="card"><h3>Открыть или создать день</h3><div class="row"><input type="date" id="nDay" class="grow" value="'+esc(S.day)+'" aria-label="Дата"><button class="btn pri" data-a="newDay">Открыть</button></div></div>'
+    +'<div class="legend-hint">Версия приложения: '+APP_VERSION+'</div>'
     +'<h3 style="margin:10px 0 2px;font-size:14px">История</h3>'
     +(keys.length?keys.map(k=>{const dd=S.days[k],n=dd.points.length,dist=Object.entries(dd.routes||{}).reduce((t,e)=>e[0]==='all'?t:t+(e[1].dist||0),0);
       return '<div class="day'+(k===S.day?' cur-day':'')+'"><div class="t"><b>'+fmtDate(k)+'</b> ('+weekday(k)+') · '+esc(dd.city||'')+'<div class="sub">'+n+' адр.'+(dist?' · '+km(dist)+' км':'')+'</div></div>'
@@ -2022,7 +2094,7 @@ function listText(){
   const line=(p,i,all)=>(i+1)+'. '+p.addr+(p.tm?'  ⏱ '+p.tm:'')+(all?' ['+winObj(p.win).label+']':'')+(p.phone?'  '+p.phone:'')+(p.note?'  ('+p.note+')':'')+(p.calls&&p.calls.length?'  звонил: '+p.calls.map(hhmm).join(', '):'')+(p.done?'  [сделан]':'')+'\n';
   if(d.allOn){const pts=allPts(),r=d.routes.all;out+='\n'+ALLW.full+' — '+pts.length+' адр.'+(r?', '+km(r.dist)+' км':'')+'\n';pts.forEach((p,i)=>{out+=line(p,i,true)});return out.trim()}
   WINS.forEach(w=>{const pts=winPts(w.id);if(!pts.length)return;const r=d.routes[w.id];
-    out+='\n'+w.full+' — '+pts.length+' адр.'+(r?', '+km(r.dist)+' км':'')+'\n';
+    out+='\n'+w.full+' — '+pts.length+' адр.'+(r?', '+km(r.dist)+' км'+(r.dur?', '+fmtDur(r.dur):''):'')+'\n';
     pts.forEach((p,i)=>{out+=line(p,i,false)})});
   return out.trim();
 }
