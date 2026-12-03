@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Маршрут">
 <title>Маршрут поверки</title>
-<!-- версия 2.1 -->
+<!-- версия 2.2 -->
 <style>/* required styles */
 
 .leaflet-pane,
@@ -776,6 +776,11 @@ button{cursor:pointer}
 .calls .call{padding:0 8px;font-size:13px}
 .calls .donebtn{padding:0 8px;font-size:13px}
 .li-act{gap:2px}
+.cele{position:fixed;inset:0;z-index:10001;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35);animation:celeIn .4s ease}
+.cele-card{background:var(--surface);color:var(--ink);border-radius:18px;padding:22px 26px;text-align:center;font-size:15px;line-height:1.45;box-shadow:0 10px 40px rgba(0,0,0,.4);max-width:86vw;animation:celePop .6s cubic-bezier(.2,1.4,.4,1)}
+.cele-card b{display:block;font-size:22px;margin:4px 0 8px}.cele-em{font-size:54px;line-height:1}
+.cele-cv{position:fixed;inset:0;width:100vw;height:100vh;z-index:10002;pointer-events:none}
+@keyframes celeIn{from{opacity:0}to{opacity:1}}@keyframes celePop{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
 #pbody.nf::after{content:"";display:block;height:200px}
 .clog{flex-basis:100%}
 .call{white-space:nowrap;display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:8px;background:var(--ok);color:#fff;font-weight:650;font-size:13.5px;text-decoration:none}
@@ -949,8 +954,8 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
 (function(){
 'use strict';
 const $=(s,r)=>(r||document).querySelector(s);
-const APP_VERSION='2.1';
-const GC_CODE='';/* имя сайта GoatCounter: https://ИМЯ.goatcounter.com */
+const APP_VERSION='2.2';
+const GC_CODE='kamal';/* имя сайта GoatCounter: https://ИМЯ.goatcounter.com */
 if(GC_CODE&&location.protocol.startsWith('http')){const s=document.createElement('script');s.async=true;s.dataset.goatcounter='https://'+GC_CODE+'.goatcounter.com/count';s.src='https://gc.zgo.at/count.js';document.head.appendChild(s)}
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -1035,6 +1040,9 @@ function parseAddr(raw){
   if(m=/^(\d+)\s*[мm]$/i.exec(first)) return {kind:'mkr',n:m[1],house,apt};
   if(m=/^(\d+)\s*[аa]$/i.exec(first)) return {kind:'mkr',n:m[1]+'а',house,apt};
   if(/^\d+$/.test(first)) return {kind:'kv',n:first,house,apt};
+  if(m=/^(\d+)\s*кв\.?$/i.exec(first)) return {kind:'kv',n:m[1],house,apt};
+  if(m=/^(\d+)\s*[\/\\]\s*(\d+)$/.exec(first)) return {kind:'kv',n:m[1]+'/'+m[2],house,apt};
+  if(/^[а-яёa-z]$/i.test(first)) return {kind:'kv',n:normH(first),house,apt};
   if(/[а-яёa-z]{3,}/i.test(first)) return {kind:'street',n:first,house,apt};
   return null;
 }
@@ -1091,7 +1099,62 @@ async function areaCentroid(P,city,nm){
   }
   FAIL.add(key);return null;
 }
+/* Overpass: ищет здания по тегам адреса и по границам названного квартала/микрорайона */
+const OVP=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+let ovpGq=Promise.resolve(),ovpLast=0,ovpDownUntil=0;
+function ovp(q){
+  const run=async()=>{
+    if(Date.now()<ovpDownUntil)throw new Error('overpass down');
+    const w=400-(Date.now()-ovpLast);if(w>0)await sleep(w);ovpLast=Date.now();
+    let err;for(const u of OVP){try{const j=await fetchJ(u+'?data='+encodeURIComponent(q),16000);if(j&&j.elements)return j.elements}catch(e){err=e}}
+    ovpDownUntil=Date.now()+60000;throw err||new Error('overpass');
+  };
+  const p=ovpGq.then(run);ovpGq=p.catch(()=>{});return p;
+}
+const OVP_STREETKEYS=['addr:street','addr:place','addr:suburb','addr:quarter','addr:neighbourhood','addr:full','name'];
+const ovpC=e=>e.center?{lat:e.center.lat,lng:e.center.lon}:(e.lat!=null?{lat:e.lat,lng:e.lon}:null);
+const ovpHouseRe=h=>{const m=/^(\d+)([а-я]?)$/.exec(h);if(m)return '^'+m[1]+'[ ]?'+(m[2]?'('+m[2]+'|'+m[2].toUpperCase()+')':'')+'$';
+  if(/^[а-я]$/.test(h))return '^('+h+'|'+h.toUpperCase()+')$';if(/^[0-9а-я\/]+$/.test(h))return '^'+h+'$';return null};
+function ovpStrict(P){
+  const parts=P.n.split('/'),out=[];
+  for(const a of parts){
+    if(/^\d/.test(a)){const n=a.replace(/([а-я])$/,'[ ]?$1');
+      out.push(new RegExp('(?<![\\d])'+n+'(?:\\s*[-]?\\s*(?:й\\s*)?(?:м|мкр\\.?|микр[а-я.]*|кв\\.?|квартал[а-я]*))?(?![\\dа-яёa-z])','i'))}
+    else out.push(new RegExp('(?:квартал|кв\\.?|мкр\\.?|микрорайон)\\s*'+a+'(?![а-яё\\d])|(?<![а-яё\\d])'+a+'\\s*(?:квартал|микрорайон)','i'));
+  }
+  return out;
+}
+async function geocodeOvp(P,city){
+  const hp=ovpHouseRe(P.house);if(!hp)return null;
+  const bb=CITY[city]||CITY['Ангарск'],B='('+[bb.b,bb.l,bb.t,bb.r].join(',')+')';
+  const parts=P.n.split('/'),dig=parts.every(a=>/^\d/.test(a)),tp=parts.map(a=>a.replace(/[а-я]$/,'')).join('|');
+  const lp='(к|К)вартал ?(А|а)|(м|М)икрорайон ?(А|а)|(А|а) (к|К)вартал|(А|а) (м|М)икрорайон';
+  const nameRe=dig?tp:lp;
+  let q='[out:json][timeout:25];(way["name"~"'+nameRe+'"]["place"]'+B+';way["name"~"'+nameRe+'"]["landuse"]'+B+';rel["name"~"'+nameRe+'"]["place"]'+B+';rel["name"~"'+nameRe+'"]["landuse"]'+B+';)->.ar;.ar map_to_area->.a;(.ar;';
+  if(dig)for(const k of ['street','place','suburb','quarter','neighbourhood'])q+='nwr["addr:'+k+'"~"'+tp+'"]'+B+';';
+  q+='nwr(area.a)["addr:housenumber"~"'+hp+'"];);out center tags 600;';
+  const els=await ovp(q),st=ovpStrict(P);
+  const okTag=e=>OVP_STREETKEYS.some(k=>e.tags&&e.tags[k]&&st.some(r=>r.test(e.tags[k])));
+  const areas=els.filter(e=>!(e.tags&&e.tags['addr:housenumber'])&&e.tags&&e.tags.name&&st.some(r=>r.test(e.tags.name))&&ovpC(e));
+  const houses=els.filter(e=>e.tags&&e.tags['addr:housenumber']&&ovpC(e));
+  const exact=houses.filter(e=>normH(e.tags['addr:housenumber'])===P.house);
+  const byTag=exact.filter(okTag);
+  if(byTag.length)return {...ovpC(byTag[0]),approx:false};
+  if(areas.length){
+    const ac=ovpC(areas[0]);
+    const near=exact.map(e=>({c:ovpC(e),d:hav(ovpC(e),ac)})).filter(x=>x.d<1800).sort((a,b)=>a.d-b.d)[0];
+    if(near)return {...near.c,approx:false};
+    return {...ac,approx:true};
+  }
+  const tagged=houses.filter(okTag);
+  if(tagged.length){const s=tagged.reduce((a,e)=>{const c=ovpC(e);return {lat:a.lat+c.lat,lng:a.lng+c.lng}},{lat:0,lng:0});return {lat:s.lat/tagged.length,lng:s.lng/tagged.length,approx:true}}
+  return null;
+}
 async function geocodeArea(P,city){
+  try{const o=await geocodeOvp(P,city);if(o)return o}catch(e){}
+  return geocodeArea0(P,city);
+}
+async function geocodeArea0(P,city){
   const nm=P.kind==='kv'?'квартал':'микрорайон',re=tokRe(P.n),cands=[];
   for(const q of [city+', '+P.n+' '+nm+', '+P.house,city+', '+nm+' '+P.n+', '+P.house]){
     const res=(await nominatim(q,city,true)).filter(r=>inBox(r,city)&&r.address&&normH(r.address.house_number)===P.house);
@@ -1505,6 +1568,17 @@ async function reverseGeo(ll){
     if(!r.ok)throw new Error('http '+r.status);return r.json();
   });
 }
+async function ovpAt(ll){
+  const q='[out:json][timeout:20];is_in('+ll.lat+','+ll.lng+')->.a;(area.a["name"];)->.aa;.aa out tags;nwr(around:35,'+ll.lat+','+ll.lng+')["addr:housenumber"]->.h;.h out center tags 6;';
+  return ovp(q);
+}
+function detectArea(txt){
+  let m;txt=String(txt||'');
+  if(m=/(?<![\d])(\d+(?:\/\d+)?)\s*-?\s*(?:й\s*)?(?:мкр\.?|микр[а-я.]*)/i.exec(txt)||/(?:мкр\.?|микр[а-я.]*)\s*(\d+[а-я]?)(?![\dа-я])/i.exec(txt))return {kind:'mkr',n:normH(m[1])};
+  if(m=/(?<![\d])(\d+(?:\/\d+)?)\s*-?\s*(?:й\s*)?(?:кв\.?|квартал[а-я]*)(?![а-я])/i.exec(txt)||/(?:кв\.?|квартал[а-я]*)\s*(\d+(?:\/\d+)?)(?![\d])/i.exec(txt))return {kind:'kv',n:m[1]};
+  return null;
+}
+const fmtAreaAddr=(a,h)=>a.kind==='kv'?a.n+'-'+(h||''):(/[а-я]$/.test(a.n)?a.n:a.n+'м')+'-'+(h||'');
 const OSMK={house_number:'дом',road:'улица',suburb:'район',quarter:'квартал',neighbourhood:'микрорайон',residential:'жилой район',village:'посёлок',hamlet:'посёлок',town:'город',city:'город',city_district:'округ',postcode:'индекс'};
 function whatHere(ll,pop){
   const set=h=>pop.setContent('<div class="wh2">'+h+'</div>');
@@ -1515,21 +1589,30 @@ function whatHere(ll,pop){
     const title=[a.road||a.pedestrian||a.residential||a.neighbourhood||'',a.house_number||''].filter(Boolean).join(' ')||j.name||'Без адреса';
     const rows=Object.keys(OSMK).filter(k=>a[k]).map(k=>'<div class="sub">'+OSMK[k]+': '+esc(a[k])+'</div>').join('');
     set('<b>'+esc(title)+'</b>'+(a.house_number?'':'<div class="sub">Номер дома в OpenStreetMap не указан.</div>')
-      +(d>30?'<div class="sub">Ближайший найденный объект, в '+Math.round(d)+' м от точки.</div>':'')+rows+'<div class="sub">'+esc(j.type||'')+(j.category?' ('+esc(j.category)+')':'')+'</div>');
+      +(d>30?'<div class="sub">Ближайший найденный объект, в '+Math.round(d)+' м от точки.</div>':'')+rows+'<div class="sub">'+esc(j.type||'')+(j.category?' ('+esc(j.category)+')':'')+'</div><div class="sub" id="whTags">Теги OSM: загружаю…</div>');
+    ovpAt(ll).then(els=>{const el=document.getElementById('whTags');if(!el)return;
+      const ar=els.filter(e=>!(e.tags&&e.tags['addr:housenumber'])&&e.tags&&e.tags.name).map(e=>e.tags.name);
+      const hs=els.filter(e=>e.tags&&e.tags['addr:housenumber']);
+      el.innerHTML='<b>Как OSM хранит адрес рядом:</b>'+(hs.length?hs.slice(0,3).map(e=>'<div class="sub">'+Object.entries(e.tags).filter(([k])=>/^addr:|^building$|^name$/.test(k)).map(([k,v])=>esc(k+'='+v)).join('<br>')+'</div>').join(''):'<div class="sub">зданий с адресом в радиусе 35 м нет</div>')
+       +(ar.length?'<div class="sub">Границы: '+ar.map(esc).join('; ')+'</div>':'');
+    }).catch(()=>{const el=document.getElementById('whTags');if(el)el.textContent='Теги OSM получить не удалось.'});
   }).catch(()=>set('Не удалось получить адрес. Проверьте интернет.'));
 }
-let lastWh=0;
+let lastWh=0,pinDownAt=0;
 {const c=map.getContainer();let tm=0,sx=0,sy=0;
   const stop=()=>{clearTimeout(tm);tm=0};
   c.addEventListener('pointerdown',e=>{
+    if(e.target.closest&&e.target.closest('.leaflet-marker-icon,.pin,.leaflet-interactive'))pinDownAt=Date.now();
     if(e.button>0||e.target.closest('.leaflet-marker-icon,.leaflet-popup,.leaflet-control,.pin'))return;
     sx=e.clientX;sy=e.clientY;stop();
-    tm=setTimeout(()=>{tm=0;if(mode)return;const ll=map.mouseEventToLatLng({clientX:sx,clientY:sy});map.fire('contextmenu',{latlng:ll})},650)});
+    tm=setTimeout(()=>{tm=0;if(mode||Date.now()-pinDownAt<2500)return;const ll=map.mouseEventToLatLng({clientX:sx,clientY:sy});map.fire('contextmenu',{latlng:ll})},650)});
   c.addEventListener('pointermove',e=>{if(tm&&Math.hypot(e.clientX-sx,e.clientY-sy)>10)stop()});
   ['pointerup','pointercancel','pointerleave'].forEach(n=>c.addEventListener(n,stop));
 }
 map.on('contextmenu',e=>{
-  if(mode||Date.now()-lastWh<800)return;lastWh=Date.now();
+  if(mode||Date.now()-lastWh<800||Date.now()-pinDownAt<2500)return;
+  if(e.originalEvent&&e.originalEvent.target&&e.originalEvent.target.closest&&e.originalEvent.target.closest('.leaflet-marker-icon,.pin,.leaflet-interactive'))return;
+  lastWh=Date.now();
   const pop=L.popup({closeButton:true,autoPan:true,maxWidth:260,className:'whpop',closeOnClick:false}).setLatLng(e.latlng).setContent('<div class="wh2"><button class="btn pri" data-mm="what">Что здесь?</button><button class="btn" data-mm="add" style="margin-top:6px">Добавить адрес</button></div>').openOn(map);
   const el=pop.getElement();if(el)el.addEventListener('click',ev=>{if(ev.target.closest('[data-mm=what]'))whatHere(e.latlng,pop);else if(ev.target.closest('[data-mm=add]')){map.closePopup();addAtDialog(e.latlng)}});
 });
@@ -1797,7 +1880,7 @@ $('#pbody').addEventListener('click',async e=>{
   else if(a==='del'&&p)confirmDlg('Удалить адрес «'+p.addr+'» из маршрута?','Удалить',()=>delPoint(p));
   else if(a==='install'){if(installEv){installEv.prompt();installEv.userChoice.finally(()=>{installEv=null;renderPanel()})}}
   else if(a==='unlog'&&p){const last=(p.calls||[]).pop();save();renderPanel();drawMap();toast('Последняя запись о звонке удалена',()=>{(p.calls=p.calls||[]).push(last);save();renderPanel();drawMap()})}
-  else if(a==='done'&&p){p.done=!p.done;save();refresh();if(p.done)toast('Отмечено: сделал')}
+  else if(a==='done'&&p){p.done=!p.done;save();refresh();if(p.done){toast('Отмечено: сделал');if(d.points.length&&d.points.every(x=>x.done))setTimeout(()=>celebrate(d.points.length),250)}}
   else if(a==='mv'&&p){const to=el.dataset.to,i=d.points.indexOf(p);d.points.splice(i,1);p.win=to;p.role=null;d.points.push(p);save();refresh();await routeAll();refresh();
     toast('Перенесено во время '+WINS.find(w=>w.id===to).full)}
   else if(a==='setT'){const tt=el.dataset.t,q=$('#q_'+tt.replace(':','_')).value.trim();if(!q)return;busy('Ищу…');
@@ -2030,9 +2113,27 @@ function addAtDialog(ll){
     +'<div class="sub" id="aHint">Смотрю адрес здания…</div><label class="f" for="aWin">Время</label>'+winSelect('aWin',w0)
     +'<div class="row" style="margin-top:14px"><button class="btn pri grow" id="aGo">Добавить</button><button class="btn" id="aNo">Отмена</button></div>');
   $('#aAddr').focus();$('#aNo').onclick=closeDlg;
-  reverseGeo(ll).then(j=>{const a=(j&&j.address)||{},s=[a.road||a.pedestrian||'',a.house_number||''].filter(Boolean).join(' ');
-    const h=$('#aHint'),i=$('#aAddr');if(!h||!i)return;
-    if(s){h.textContent='OpenStreetMap: '+s;if(!i.value){i.value=s;}}else h.textContent='OpenStreetMap адрес здесь не знает — впишите вручную.'}).catch(()=>{const h=$('#aHint');if(h)h.textContent='Адрес из OpenStreetMap получить не удалось — впишите вручную.'});
+  (async()=>{
+    const h=()=>$('#aHint'),inp=()=>$('#aAddr');
+    try{
+      const els=await ovpAt(ll);
+      const names=els.filter(e=>!(e.tags&&e.tags['addr:housenumber'])&&e.tags&&e.tags.name).map(e=>detectArea(e.tags.name)).filter(Boolean);
+      const hs=els.filter(e=>e.tags&&e.tags['addr:housenumber']&&ovpC(e)).map(e=>({e,d:hav(ovpC(e),{lat:ll.lat,lng:ll.lng})})).sort((x,y)=>x.d-y.d);
+      const hh=hs[0]&&hs[0].d<=35?hs[0].e:null;
+      const fromH=hh?OVP_STREETKEYS.map(k=>detectArea(hh.tags[k])).find(Boolean):null;
+      const uniq=[...new Map(names.map(x=>[x.kind+x.n,x])).values()];
+      let area=null,why='';
+      if(uniq.length===1)area=uniq[0];else if(uniq.length>1)why='район определился неоднозначно';
+      if(area&&fromH&&(fromH.kind!==area.kind||fromH.n!==area.n)){area=null;why='квартал по границам и по адресу здания не совпали'}
+      if(!uniq.length&&fromH)area=fromH;
+      if(area){const house=hh&&hh.tags['addr:housenumber']?normH(hh.tags['addr:housenumber']):'';
+        if(h())h().textContent='OpenStreetMap: '+(area.kind==='kv'?'квартал ':'микрорайон ')+area.n+(house?', дом '+house:', номер дома не указан — впишите')+'. Добавьте квартиру через дефис.';
+        if(inp()&&!inp().value)inp().value=fmtAreaAddr(area,house);return}
+      if((day().city||'')==='Иркутск'){const j=await reverseGeo(ll),a=(j&&j.address)||{},s=[a.road||a.pedestrian||'',a.house_number||''].filter(Boolean).join(' ');
+        if(s){if(h())h().textContent='OpenStreetMap: '+s;if(inp()&&!inp().value)inp().value=s;return}}
+      if(h())h().textContent='Квартал или микрорайон надёжно определить не удалось'+(why?' ('+why+')':'')+' — впишите адрес вручную.';
+    }catch(e){if(h())h().textContent='OpenStreetMap сейчас недоступен — впишите адрес вручную.'}
+  })();
   $('#aGo').onclick=async()=>{const a=$('#aAddr').value.trim(),win=$('#aWin').value;if(!a){$('#aAddr').focus();return}closeDlg();
     const p=newPoint(a,win);p.lat=ll.lat;p.lng=ll.lng;day().points.push(p);save();busy('Строю маршрут…');
     try{await routeWindow(win)}catch(e){}busy(null);refresh();map.setView([p.lat,p.lng],Math.max(map.getZoom(),16))};
@@ -2072,6 +2173,31 @@ function editDialog(p){
     try{const ok=await geocodePoint(p,true);save();await routeAll();if(ok&&p.lat!=null)map.setView([p.lat,p.lng],16);else toast('Адрес не найден. Укажите точку на карте.')}catch(e){toast('Нет связи с геокодером')}busy(null);refresh()};
   $('#eMap').onclick=()=>{closeDlg();setMode({type:'point',id:p.id},'Нажмите на карте, где «'+p.addr+'»');setSize(0)};
   $('#eDel').onclick=()=>confirmDlg('Удалить адрес «'+p.addr+'» из маршрута?','Удалить',()=>delPoint(p));
+}
+function celebrate(n){
+  const reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const box=document.createElement('div');box.className='cele';
+  box.innerHTML='<div class="cele-card"><div class="cele-em">🎉</div><b>Смена закончена!</b><div>Все адреса ('+n+') сделаны.<br>Отличная работа — можно ехать домой! 🏠</div></div>';
+  document.body.appendChild(box);
+  try{if(navigator.vibrate)navigator.vibrate([80,60,80,60,200])}catch(_){}
+  let cv=null,stop=false;
+  const end=()=>{stop=true;box.remove();if(cv)cv.remove()};
+  box.addEventListener('click',end);setTimeout(end,9000);
+  if(reduce)return;
+  cv=document.createElement('canvas');cv.className='cele-cv';document.body.appendChild(cv);
+  const dpr=Math.min(2,window.devicePixelRatio||1),W=cv.width=innerWidth*dpr,H=cv.height=innerHeight*dpr,x=cv.getContext('2d');
+  const P=[];let last=performance.now(),next=0,t0=last;
+  const burst=(cx,cy)=>{const hue=Math.random()*360,k=70+Math.random()*40;
+    for(let i=0;i<k;i++){const a=Math.random()*6.283,s=(2+Math.random()*5.5)*dpr;P.push({x:cx,y:cy,vx:Math.cos(a)*s,vy:Math.sin(a)*s,l:1,h:hue+Math.random()*50-25,r:(1.5+Math.random()*2)*dpr})}};
+  (function loop(now){
+    if(stop)return;const dt=Math.min(40,now-last)/16.7;last=now;
+    if(now-t0<5200&&now>=next){burst(W*(0.15+Math.random()*0.7),H*(0.12+Math.random()*0.38));next=now+260+Math.random()*320}
+    x.globalCompositeOperation='destination-out';x.fillStyle='rgba(0,0,0,.22)';x.fillRect(0,0,W,H);x.globalCompositeOperation='lighter';
+    for(let i=P.length-1;i>=0;i--){const q=P[i];q.vy+=0.09*dpr*dt;q.vx*=0.992;q.x+=q.vx*dt;q.y+=q.vy*dt;q.l-=0.011*dt;
+      if(q.l<=0){P.splice(i,1);continue}
+      x.fillStyle='hsla('+q.h+',100%,'+(55+q.l*20)+'%,'+q.l+')';x.beginPath();x.arc(q.x,q.y,q.r,0,6.283);x.fill()}
+    if(now-t0<8500||P.length)requestAnimationFrame(loop);else end();
+  })(last);
 }
 function toast(t,undo){const el=$('#toast');el.innerHTML='<span>'+esc(t)+'</span>'+(undo?'<button id="tUndo">Отменить</button>':'');el.classList.add('on');
   if(undo)$('#tUndo').onclick=()=>{undo();el.classList.remove('on')};
