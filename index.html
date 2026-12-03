@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Маршрут">
 <title>Маршрут поверки</title>
-<!-- версия 2.0 -->
+<!-- версия 2.1 -->
 <style>/* required styles */
 
 .leaflet-pane,
@@ -772,8 +772,13 @@ button{cursor:pointer}
 #pbody.reorder .win .wh{padding-top:5px;padding-bottom:3px}
 #pbody.reorder .win{margin-bottom:6px}
 .win li.lift{position:relative;z-index:5;background:var(--surface);box-shadow:0 5px 16px rgba(0,0,0,.4);border-radius:8px;border-top-color:transparent;transition:none}
-.calls{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
-.call{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:8px;background:var(--ok);color:#fff;font-weight:650;font-size:13.5px;text-decoration:none}
+.calls{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:5px}
+.calls .call{padding:0 8px;font-size:13px}
+.calls .donebtn{padding:0 8px;font-size:13px}
+.li-act{gap:2px}
+#pbody.nf::after{content:"";display:block;height:200px}
+.clog{flex-basis:100%}
+.call{white-space:nowrap;display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:8px;background:var(--ok);color:#fff;font-weight:650;font-size:13.5px;text-decoration:none}
 @media (prefers-color-scheme:dark){.call{color:#0b1a10}}
 .leaflet-container a.call,.leaflet-container a.call:visited{color:#fff;text-decoration:none}
 @media (prefers-color-scheme:dark){.leaflet-container a.call,.leaflet-container a.call:visited{color:#0b1a10}}
@@ -853,7 +858,7 @@ textarea{min-height:90px;resize:vertical}
 .seg{display:flex;gap:0;margin-top:6px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{flex:1;min-height:34px;border:0;background:var(--surface);color:var(--muted);font-size:13px;font-weight:650}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--surface)}
-.donebtn{min-height:36px;padding:0 12px;border-radius:8px;border:2px solid var(--ok);background:var(--surface);color:var(--ok);font-weight:700;font-size:13.5px}
+.donebtn{white-space:nowrap;min-height:36px;padding:0 10px;border-radius:8px;border:2px solid var(--ok);background:var(--surface);color:var(--ok);font-weight:700;font-size:13.5px}
 .donebtn.on{background:var(--ok);color:#fff}
 @media (prefers-color-scheme:dark){.donebtn.on{color:#0b1a10}}
 .pin.sq{border-radius:7px;background:#12161c}
@@ -944,7 +949,9 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
 (function(){
 'use strict';
 const $=(s,r)=>(r||document).querySelector(s);
-const APP_VERSION='2.0';
+const APP_VERSION='2.1';
+const GC_CODE='';/* имя сайта GoatCounter: https://ИМЯ.goatcounter.com */
+if(GC_CODE&&location.protocol.startsWith('http')){const s=document.createElement('script');s.async=true;s.dataset.goatcounter='https://'+GC_CODE+'.goatcounter.com/count';s.src='https://gc.zgo.at/count.js';document.head.appendChild(s)}
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const uid=()=>Math.random().toString(36).slice(2,9);
@@ -1523,8 +1530,8 @@ let lastWh=0;
 }
 map.on('contextmenu',e=>{
   if(mode||Date.now()-lastWh<800)return;lastWh=Date.now();
-  const pop=L.popup({closeButton:true,autoPan:true,maxWidth:260,className:'whpop',closeOnClick:false}).setLatLng(e.latlng).setContent('<div class="wh2"><button class="btn pri" data-mm="what">Что здесь?</button></div>').openOn(map);
-  const el=pop.getElement();if(el)el.addEventListener('click',ev=>{if(ev.target.closest('[data-mm=what]'))whatHere(e.latlng,pop)});
+  const pop=L.popup({closeButton:true,autoPan:true,maxWidth:260,className:'whpop',closeOnClick:false}).setLatLng(e.latlng).setContent('<div class="wh2"><button class="btn pri" data-mm="what">Что здесь?</button><button class="btn" data-mm="add" style="margin-top:6px">Добавить адрес</button></div>').openOn(map);
+  const el=pop.getElement();if(el)el.addEventListener('click',ev=>{if(ev.target.closest('[data-mm=what]'))whatHere(e.latlng,pop);else if(ev.target.closest('[data-mm=add]')){map.closePopup();addAtDialog(e.latlng)}});
 });
 map.on('click',async e=>{
   if(!mode){if(selId){selId=null;drawMap();renderPanel()}return}
@@ -1825,6 +1832,15 @@ $('#pbody').addEventListener('click',e=>{
   $('#pbody').addEventListener('input',e=>{const el=e.target;if(!el.matches||!el.matches('.noteinp'))return;const p=noteOf(el);if(!p)return;p.note=el.value.trim();clearTimeout(nt);nt=setTimeout(commit,600)});
   $('#pbody').addEventListener('focusout',e=>{if(e.target.matches&&e.target.matches('.noteinp')&&nt)commit()});
   $('#pbody').addEventListener('pointerdown',e=>{if(e.target.closest&&e.target.closest('.nchip'))e.preventDefault()});
+  const noteFocused=()=>document.activeElement&&document.activeElement.classList&&document.activeElement.classList.contains('noteinp');
+  window.__nf=noteFocused;
+  const lift=(first)=>{if(wide()||!noteFocused())return;const el=document.activeElement;
+    $('#app').dataset.collapsed='0';$('#pbody').classList.add('nf');animTo(panelLimits().max,false,true);
+    const go=()=>{if(!noteFocused())return;const li=el.closest('li'),pb=$('#pbody');if(!li)return;const lr=li.getBoundingClientRect(),pr=pb.getBoundingClientRect();pb.scrollTop+=lr.top-pr.top-6}
+    setTimeout(go,first?450:60);setTimeout(go,first?800:300)};
+  $('#pbody').addEventListener('focusin',e=>{if(e.target.matches&&e.target.matches('.noteinp'))lift(true)});
+  window.addEventListener('resize',()=>{if(noteFocused())lift(false)});
+  $('#pbody').addEventListener('focusout',e=>{if(e.target.matches&&e.target.matches('.noteinp'))setTimeout(()=>{if(!noteFocused()){$('#pbody').classList.remove('nf');animTo(S.ui.ph*window.innerHeight,false)}},250)});
   $('#pbody').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches&&e.target.matches('.noteinp'))e.target.blur()});
   window.__noteChip=(el)=>{const p=noteOf(el);if(!p)return;p.note=el.dataset.v;const inp=el.closest('li').querySelector('.noteinp');inp.value=p.note;commit()};
 }
@@ -1964,7 +1980,7 @@ function setPanelPx(px,persist){
   const L2=panelLimits();px=Math.max(L2.min,Math.min(L2.max,px));panel.style.height=px+'px';
   if(persist){S.ui.ph=px/window.innerHeight;save()}schedInv();return px;
 }
-function applyPanel(){if(wide()){panel.style.height='';schedInv();return}setPanelPx(S.ui.ph*window.innerHeight,false)}
+function applyPanel(){if(window.__nf&&window.__nf()){setPanelPx(panelLimits().max,false);return}if(wide()){panel.style.height='';schedInv();return}setPanelPx(S.ui.ph*window.innerHeight,false)}
 function animTo(px,persist,slow){
   panel.classList.add('anim');panel.classList.toggle('slow',!!slow);setPanelPx(px,persist);
   const dur=slow?440:340;
@@ -2008,6 +2024,19 @@ function dlg(html){$('#dlg').innerHTML=html;$('#veil').classList.add('on')}
 function closeDlg(){$('#veil').classList.remove('on');$('#dlg').innerHTML=''}
 $('#veil').addEventListener('mousedown',e=>{if(e.target.id==='veil')closeDlg()});
 function winSelect(id,cur){return '<select id="'+id+'">'+WINS.map(w=>'<option value="'+w.id+'"'+(w.id===cur?' selected':'')+'>'+w.full+'</option>').join('')+'</select>'}
+function addAtDialog(ll){
+  const d0=day(),w0=(WINS.find(w=>d0.vis[w.id])||WINS[0]).id;
+  dlg('<h2>Добавить адрес сюда</h2><label class="f" for="aAddr">Адрес (например 6м-15-56 или Баумана 186-73)</label><input type="text" id="aAddr" autocomplete="off">'
+    +'<div class="sub" id="aHint">Смотрю адрес здания…</div><label class="f" for="aWin">Время</label>'+winSelect('aWin',w0)
+    +'<div class="row" style="margin-top:14px"><button class="btn pri grow" id="aGo">Добавить</button><button class="btn" id="aNo">Отмена</button></div>');
+  $('#aAddr').focus();$('#aNo').onclick=closeDlg;
+  reverseGeo(ll).then(j=>{const a=(j&&j.address)||{},s=[a.road||a.pedestrian||'',a.house_number||''].filter(Boolean).join(' ');
+    const h=$('#aHint'),i=$('#aAddr');if(!h||!i)return;
+    if(s){h.textContent='OpenStreetMap: '+s;if(!i.value){i.value=s;}}else h.textContent='OpenStreetMap адрес здесь не знает — впишите вручную.'}).catch(()=>{const h=$('#aHint');if(h)h.textContent='Адрес из OpenStreetMap получить не удалось — впишите вручную.'});
+  $('#aGo').onclick=async()=>{const a=$('#aAddr').value.trim(),win=$('#aWin').value;if(!a){$('#aAddr').focus();return}closeDlg();
+    const p=newPoint(a,win);p.lat=ll.lat;p.lng=ll.lng;day().points.push(p);save();busy('Строю маршрут…');
+    try{await routeWindow(win)}catch(e){}busy(null);refresh();map.setView([p.lat,p.lng],Math.max(map.getZoom(),16))};
+}
 function addDialog(w){
   dlg('<h2>Добавить адрес</h2><label class="f" for="aAddr">Адрес (как в путевом листе, например 6м-15-56)</label><input type="text" id="aAddr" autocomplete="off">'
     +'<label class="f" for="aWin">Время</label>'+winSelect('aWin',w)
