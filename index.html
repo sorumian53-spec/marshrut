@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Маршрут">
 <title>Маршрут поверки</title>
-<!-- версия 2.5 -->
+<!-- версия 2.6 -->
 <style>/* required styles */
 
 .leaflet-pane,
@@ -960,7 +960,7 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
 (function(){
 'use strict';
 const $=(s,r)=>(r||document).querySelector(s);
-const APP_VERSION='2.5';
+const APP_VERSION='2.6';
 setTimeout(()=>{const e=document.getElementById('appVer');if(e)e.textContent='v'+APP_VERSION},0);
 const GC_CODE='kamal';/* имя сайта GoatCounter: https://ИМЯ.goatcounter.com */
 if(GC_CODE&&location.protocol.startsWith('http')){const s=document.createElement('script');s.async=true;s.dataset.goatcounter='https://'+GC_CODE+'.goatcounter.com/count';s.src='https://gc.zgo.at/count.js';document.head.appendChild(s)}
@@ -1280,25 +1280,24 @@ function allPts(){
 }
 const ptsOf=k=>k==='all'?allPts():winPts(k);
 function winRoles(w){
-  const l=winPts(w).filter(p=>p.lat!=null);
-  return {rs:(l.find(p=>p.role==='start'&&!p.done)||null),rf:l.find(p=>p.role==='finish'&&!p.done)||null};
+  const l=winPts(w).filter(p=>p.lat!=null),hasDone=l.some(p=>p.done);
+  return {rs:hasDone?null:(l.find(p=>p.role==='start')||null),rf:l.find(p=>p.role==='finish'&&!p.done)||null};
 }
 function allRoles(){
-  const l=allPts().filter(p=>p.lat!=null);
-  return {rs:(l.find(p=>p.arole==='start'&&!p.done)||null),rf:l.find(p=>p.arole==='finish'&&!p.done)||null};
+  const l=allPts().filter(p=>p.lat!=null),hasDone=l.some(p=>p.done);
+  return {rs:hasDone?null:(l.find(p=>p.arole==='start')||null),rf:l.find(p=>p.arole==='finish'&&!p.done)||null};
 }
-const genStart=()=>day().points.some(p=>p.done)?null:(S.start||null);
+const genStart=()=>S.start||null;
 function allEnds(){
   const res={};let cur=genStart();
-  const lastWinId=([...WINS].reverse().find(w=>winPts(w.id).some(p=>p.lat!=null&&!p.done))||{}).id;
+  const lastWinId=([...WINS].reverse().find(w=>winPts(w.id).some(p=>p.lat!=null))||{}).id;
   WINS.forEach(w=>{
     const c=S.wcfg[w.id],pts=winPts(w.id).filter(p=>p.lat!=null),R=winRoles(w.id);
     let s=c.start==='custom'?(c.startPt||null):c.start==='prev'?cur:genStart();
     let f=(w.id===lastWinId&&pts.length)?finishPoint():null;
     if(R.rs)s=null;if(R.rf)f=null;
     res[w.id]={s,f};
-    const todo=pts.filter(p=>!p.done);
-    if(todo.length){const l=todo[todo.length-1];cur=f||{lat:l.lat,lng:l.lng,label:'конец '+w.label}}
+    if(pts.length){const l=pts[pts.length-1];cur=f||{lat:l.lat,lng:l.lng,label:'конец '+w.label}}
   });
   const a=S.acfg,R=allRoles();
   res.all={s:R.rs?null:genStart(),f:R.rf?null:(finishPoint()||null)};
@@ -1320,9 +1319,9 @@ async function optimizeChain(only){
   const R={};WINS.forEach(w=>{R[w.id]=winRoles(w.id)});
   const order={};WINS.forEach(w=>{const r=R[w.id];order[w.id]=winPts(w.id).filter(p=>p.lat!=null&&!p.done&&p!==r.rs&&p!==r.rf)});
   const active=w=>order[w].length>0||!!R[w].rs||!!R[w].rf;
-  const startFor=(wid,c,cur)=>{
-    return R[wid].rs?idx(R[wid].rs):c.start==='custom'?idx(c.startPt):c.start==='prev'?cur:idx(genStart())};
-  const lastW=[...WINS].reverse().find(w=>active(w.id));
+  const startFor=(wid,c,cur)=>{const dn=winPts(wid).filter(p=>p.done&&p.lat!=null);
+    return dn.length?idx(dn[dn.length-1]):R[wid].rs?idx(R[wid].rs):c.start==='custom'?idx(c.startPt):c.start==='prev'?cur:idx(genStart())};
+  const lastW=[...WINS].reverse().find(w=>winPts(w.id).some(p=>p.lat!=null));
   const endFor=(wid,c)=>R[wid].rf?idx(R[wid].rf):(lastW&&lastW.id===wid&&finishPoint())?idx(finishPoint()):-1;
   const chainCost=ord=>{
     let cur=idx(genStart()),tot=0;
@@ -1349,7 +1348,6 @@ async function optimizeChain(only){
     const cc=chainCost(order);
     if(cc<bestC-1e-6){bestC=cc;best=Object.fromEntries(Object.entries(order).map(([k,v])=>[k,v.map(p=>p.id)]))}
   }
-  day().skip=day().points.filter(p=>p.done).map(p=>p.id);
   WINS.forEach(w=>{if(only&&!only.includes(w.id))return;
     const cur=winPts(w.id),byId=Object.fromEntries(cur.map(p=>[p.id,p])),r=R[w.id];
     reorder(w.id,cur.filter(p=>p.done&&p.lat!=null).concat(r.rs?[r.rs]:[],best[w.id].map(id=>byId[id]),r.rf?[r.rf]:[],cur.filter(p=>p.lat==null)))});
@@ -1360,7 +1358,7 @@ async function optimizeChain(only){
 async function optimizeAll(){
   const d=day(),pts=allPts(),geo=pts.filter(p=>p.lat!=null),done=geo.filter(p=>p.done),R=allRoles(),a=S.acfg;
   const inner=geo.filter(p=>!p.done&&p!==R.rs&&p!==R.rf);
-  const sP=R.rs||genStart();
+  const sP=done.length?done[done.length-1]:(R.rs||genStart());
   const fP=R.rf||finishPoint()||null;
   let road=true,ord=inner;
   if(inner.length>1||(inner.length&&(sP||fP))){
@@ -1372,14 +1370,13 @@ async function optimizeAll(){
     ord=solveOpen(D,inner.length>22?25:80).filter(i=>i>0&&i<n-1).map(i=>inner[i-1]);
   }
   d.allOrder=done.concat(R.rs?[R.rs]:[],ord,R.rf?[R.rf]:[],pts.filter(p=>p.lat==null)).map(p=>p.id);
-  d.skip=d.points.filter(p=>p.done).map(p=>p.id);
   save();await routeAll();
   return {road};
 }
 function reorder(w,list){const d=day(),seen=new Set(),all=d.points.filter(p=>p.win!==w).concat(list.filter(Boolean));
   d.points=all.filter(p=>{if(seen.has(p.id))return false;seen.add(p.id);return true});save()}
 async function routeOne(w){
-  const d=day(), skip=d.skip||[], pts=ptsOf(w).filter(p=>p.lat!=null&&!skip.includes(p.id)), {s,f}=allEnds()[w];
+  const d=day(), pts=ptsOf(w).filter(p=>p.lat!=null), {s,f}=allEnds()[w];
   const wp=[]; if(s)wp.push(s); pts.forEach(p=>wp.push(p)); if(f)wp.push(f);
   const sig=JSON.stringify(wp.map(p=>[+p.lat.toFixed(6),+p.lng.toFixed(6)]));
   if(wp.length<2){delete d.routes[w];save();return}
