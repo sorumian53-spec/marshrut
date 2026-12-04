@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Маршрут">
 <title>Маршрут поверки</title>
-<!-- версия 2.3 -->
+<!-- версия 2.4 -->
 <style>/* required styles */
 
 .leaflet-pane,
@@ -959,7 +959,7 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
 (function(){
 'use strict';
 const $=(s,r)=>(r||document).querySelector(s);
-const APP_VERSION='2.3';
+const APP_VERSION='2.4';
 const GC_CODE='kamal';/* имя сайта GoatCounter: https://ИМЯ.goatcounter.com */
 if(GC_CODE&&location.protocol.startsWith('http')){const s=document.createElement('script');s.async=true;s.dataset.goatcounter='https://'+GC_CODE+'.goatcounter.com/count';s.src='https://gc.zgo.at/count.js';document.head.appendChild(s)}
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -989,7 +989,7 @@ const CITY={
 };
 
 /* ---------- Хранилище ---------- */
-const LS='marshrut-v1', GC='marshrut-geocache-v2';
+const LS='marshrut-v1', GC='marshrut-geocache-v3';
 const FAIL=new Set();
 function todayStr(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function loadJSON(k,def){try{const v=localStorage.getItem(k);return v?JSON.parse(v):def}catch(e){return def}}
@@ -1091,7 +1091,7 @@ function nominatim(q,city,bounded,box){
 const inBox=(r,city)=>{const bb=CITY[city]||CITY['Ангарск'];const la=+r.lat,lo=+r.lon;return la<=bb.t+.05&&la>=bb.b-.05&&lo>=bb.l-.05&&lo<=bb.r+.05};
 const SKIP=['house_number','postcode','country','country_code','state','region','county','state_district','city','town','ISO3166-2-lvl4','ISO3166-2-lvl6'];
 const areaText=r=>(r.name||'')+' | '+Object.entries(r.address||{}).filter(([k])=>!SKIP.includes(k)).map(e=>e[1]).join(' | ');
-const tokRe=n=>new RegExp('(?<![\\d])'+n+'(?![\\dа-яёa-z])','i');
+const tokRe=n=>new RegExp('(?<![\\d/])'+String(n).replace('/','\\s*/\\s*')+'(?![\\dа-яёa-z/])','i');
 async function areaCentroid(P,city,nm){
   const key='c|'+city+'|'+P.kind+P.n;
   if(GCACHE[key]) return GCACHE[key];
@@ -1120,10 +1120,10 @@ const ovpC=e=>e.center?{lat:e.center.lat,lng:e.center.lon}:(e.lat!=null?{lat:e.l
 const ovpHouseRe=h=>{const m=/^(\d+)([а-я]?)$/.exec(h);if(m)return '^'+m[1]+'[ ]?'+(m[2]?'('+m[2]+'|'+m[2].toUpperCase()+')':'')+'$';
   if(/^[а-я]$/.test(h))return '^('+h+'|'+h.toUpperCase()+')$';if(/^[0-9а-я\/]+$/.test(h))return '^'+h+'$';return null};
 function ovpStrict(P){
-  const parts=P.n.split('/'),out=[];
+  const parts=[P.n],out=[];
   for(const a of parts){
-    if(/^\d/.test(a)){const n=a.replace(/([а-я])$/,'[ ]?$1');
-      out.push(new RegExp('(?<![\\d])'+n+'(?:\\s*[-]?\\s*(?:й\\s*)?(?:м|мкр\\.?|микр[а-я.]*|кв\\.?|квартал[а-я]*))?(?![\\dа-яёa-z])','i'))}
+    if(/^\d/.test(a)){const n=a.replace('/','\\s*[/-]\\s*').replace(/([а-я])$/,'[ ]?$1');
+      out.push(new RegExp('(?<![\\d/])'+n+'(?:\\s*[-]?\\s*(?:й\\s*)?(?:м|мкр\\.?|микр[а-я.]*|кв\\.?|квартал[а-я]*))?(?![\\dа-яёa-z/])','i'))}
     else out.push(new RegExp('(?:квартал|кв\\.?|мкр\\.?|микрорайон)\\s*'+a+'(?![а-яё\\d])|(?<![а-яё\\d])'+a+'\\s*(?:квартал|микрорайон)','i'));
   }
   return out;
@@ -1345,6 +1345,7 @@ async function optimizeChain(only){
     const cc=chainCost(order);
     if(cc<bestC-1e-6){bestC=cc;best=Object.fromEntries(Object.entries(order).map(([k,v])=>[k,v.map(p=>p.id)]))}
   }
+  day().skip=day().points.filter(p=>p.done).map(p=>p.id);
   WINS.forEach(w=>{if(only&&!only.includes(w.id))return;
     const cur=winPts(w.id),byId=Object.fromEntries(cur.map(p=>[p.id,p])),r=R[w.id];
     reorder(w.id,cur.filter(p=>p.done&&p.lat!=null).concat(r.rs?[r.rs]:[],best[w.id].map(id=>byId[id]),r.rf?[r.rf]:[],cur.filter(p=>p.lat==null)))});
@@ -1367,13 +1368,14 @@ async function optimizeAll(){
     ord=solveOpen(D,inner.length>22?25:80).filter(i=>i>0&&i<n-1).map(i=>inner[i-1]);
   }
   d.allOrder=done.concat(R.rs?[R.rs]:[],ord,R.rf?[R.rf]:[],pts.filter(p=>p.lat==null)).map(p=>p.id);
+  d.skip=d.points.filter(p=>p.done).map(p=>p.id);
   save();await routeAll();
   return {road};
 }
 function reorder(w,list){const d=day(),seen=new Set(),all=d.points.filter(p=>p.win!==w).concat(list.filter(Boolean));
   d.points=all.filter(p=>{if(seen.has(p.id))return false;seen.add(p.id);return true});save()}
 async function routeOne(w){
-  const d=day(), pts=ptsOf(w).filter(p=>p.lat!=null&&!p.done), {s,f}=allEnds()[w];
+  const d=day(), skip=d.skip||[], pts=ptsOf(w).filter(p=>p.lat!=null&&!skip.includes(p.id)), {s,f}=allEnds()[w];
   const wp=[]; if(s)wp.push(s); pts.forEach(p=>wp.push(p)); if(f)wp.push(f);
   const sig=JSON.stringify(wp.map(p=>[+p.lat.toFixed(6),+p.lng.toFixed(6)]));
   if(wp.length<2){delete d.routes[w];save();return}
@@ -1635,16 +1637,33 @@ $('#fit').onclick=fit;
 const locLayer=L.layerGroup().addTo(map);
 let watchId=null,gpsOn=false,firstFix=false,lastFix=null,navLine=false,gpsPressAt=0;
 function updGps(){const b=$('#gps');b.setAttribute('aria-pressed',gpsOn);b.querySelector('small').textContent=gpsOn?(navLine?'линия':'вкл'):'выкл';$('#locate').hidden=!gpsOn}
+const navLayer=L.layerGroup().addTo(map);
+let navRoute=null,navBusy=false,navAt=0;
 function nearestTodo(){
-  if(!lastFix)return null;const d=day(),list=(d.allOn?allPts():WINS.filter(w=>d.vis[w.id]).flatMap(w=>winPts(w.id))).filter(p=>p.lat!=null&&!p.done);
-  const src=list.length?list:allPts().filter(p=>p.lat!=null&&!p.done);let best=null;
-  src.forEach(p=>{const dd=hav(lastFix,p);if(!best||dd<best.d)best={p,d:dd}});return best;
+  if(!lastFix)return null;const d=day(),todo=p=>p.lat!=null&&!p.done;
+  let list;
+  if(d.allOn)list=allPts().filter(todo);
+  else{const w=WINS.find(w=>winPts(w.id).some(todo));list=w?winPts(w.id).filter(todo):[]}
+  let best=null;list.forEach(p=>{const dd=hav(lastFix,p);if(!best||dd<best.d)best={p,d:dd}});return best;
 }
+const navTxt=(m,s)=>(m<1000?Math.round(m)+' м':km(m)+' км')+(s?' · '+fmtDur(s):'');
 function drawNav(){
-  if(navLine&&gpsOn&&lastFix){const n=nearestTodo();
-    if(n){const t=n.d<1000?Math.round(n.d)+' м':km(n.d)+' км';
-      L.polyline([[lastFix.lat,lastFix.lng],[n.p.lat,n.p.lng]],{color:'#000',weight:1.5,opacity:.9,interactive:false}).addTo(locLayer)
-        .bindTooltip(t,{permanent:true,direction:'center',className:'navtip'})}}
+  navLayer.clearLayers();
+  if(!(navLine&&gpsOn&&lastFix))return;
+  const n=nearestTodo();if(!n)return;
+  const same=navRoute&&navRoute.id===n.p.id;
+  let coords,txt;
+  if(same){coords=[[lastFix.lat,lastFix.lng]].concat(navRoute.coords);txt=navTxt(navRoute.dist,navRoute.dur)}
+  else{coords=[[lastFix.lat,lastFix.lng],[n.p.lat,n.p.lng]];txt='~'+navTxt(n.d*1.35)}
+  L.polyline(coords,{color:'#000',weight:1.5,opacity:.9,interactive:false,dashArray:same?null:'4 4'}).addTo(navLayer).bindTooltip(txt,{permanent:true,direction:'center',className:'navtip'});
+  const moved=same?hav(lastFix,navRoute.from):1e9;
+  if((!same||moved>80)&&!navBusy&&Date.now()-navAt>4000&&osrmUp()){
+    navBusy=true;navAt=Date.now();const from={lat:lastFix.lat,lng:lastFix.lng},id=n.p.id;
+    fetchJ(OSRM+'/route/v1/driving/'+from.lng.toFixed(6)+','+from.lat.toFixed(6)+';'+n.p.lng.toFixed(6)+','+n.p.lat.toFixed(6)+'?overview=full&geometries=geojson',9000)
+      .then(j=>{if(j.routes&&j.routes[0]){const r=j.routes[0];navRoute={id,from,coords:r.geometry.coordinates.map(x=>[x[1],x[0]]),dist:r.distance,dur:r.duration}}})
+      .catch(()=>{osrmDownUntil=Date.now()+45000})
+      .finally(()=>{navBusy=false;if(navLine&&gpsOn)drawNav()});
+  }
 }
 function onFix(pos){
   lastFix={lat:pos.coords.latitude,lng:pos.coords.longitude,acc:pos.coords.accuracy};locLayer.clearLayers();
@@ -1662,11 +1681,11 @@ function geoErr(err){
 function watchGo(){if(watchId!=null)return;watchId=navigator.geolocation.watchPosition(onFix,err=>{toast(geoErr(err));gpsStop()},{enableHighAccuracy:true,maximumAge:5000,timeout:25000})}
 function watchPause(){if(watchId!=null){navigator.geolocation.clearWatch(watchId);watchId=null}}
 function gpsStart(){if(!navigator.geolocation){toast('Браузер не умеет определять местоположение');return}gpsOn=true;firstFix=false;updGps();watchGo()}
-function gpsStop(){watchPause();gpsOn=false;navLine=false;lastFix=null;locLayer.clearLayers();updGps()}
+function gpsStop(){watchPause();gpsOn=false;navLine=false;navRoute=null;navLayer.clearLayers();lastFix=null;locLayer.clearLayers();updGps()}
 $('#gps').onclick=()=>{
   if(!gpsOn){gpsStart();gpsPressAt=Date.now();return}
   if(!navLine&&Date.now()-gpsPressAt<4000){navLine=true;updGps();
-    if(lastFix){locLayer.clearLayers();onFix({coords:{latitude:lastFix.lat,longitude:lastFix.lng,accuracy:lastFix.acc}});const n=nearestTodo();toast(n?'Линия до ближайшего адреса: '+(n.d<1000?Math.round(n.d)+' м':km(n.d)+' км'):'Нет невыполненных адресов')}
+    if(lastFix){navAt=0;drawNav();toast(nearestTodo()?'Строю путь до ближайшего адреса…':'Нет невыполненных адресов')}
     else toast('Жду сигнал GPS…');return}
   gpsStop();
 };
@@ -1812,7 +1831,7 @@ $('#bOpt').onclick=()=>{osrmDownUntil=0;buildAll(true)};
 
 /* ---------- Интерфейс: панель ---------- */
 let tab='routes',endsAdv=false;
-function refresh(){drawMap();renderChips();renderPanel();if(navLine&&lastFix){locLayer.clearLayers();onFix({coords:{latitude:lastFix.lat,longitude:lastFix.lng,accuracy:lastFix.acc}})}$('#dayLabel').textContent=fmtDate(S.day)+' ('+weekday(S.day)+') · '+day().city}
+function refresh(){drawMap();renderChips();renderPanel();if(navLine&&lastFix)drawNav();$('#dayLabel').textContent=fmtDate(S.day)+' ('+weekday(S.day)+') · '+day().city}
 function renderChips(){
   const d=day();
   $('#chips').innerHTML=WINS.map(w=>{const n=winPts(w.id).filter(p=>!p.done).length;
@@ -1903,7 +1922,7 @@ $('#pbody').addEventListener('click',async e=>{
   else if(a==='del'&&p)confirmDlg('Удалить адрес «'+p.addr+'» из маршрута?','Удалить',()=>delPoint(p));
   else if(a==='install'){if(installEv){installEv.prompt();installEv.userChoice.finally(()=>{installEv=null;renderPanel()})}}
   else if(a==='unlog'&&p){const last=(p.calls||[]).pop();save();renderPanel();drawMap();toast('Последняя запись о звонке удалена',()=>{(p.calls=p.calls||[]).push(last);save();renderPanel();drawMap()})}
-  else if(a==='done'&&p){p.done=!p.done;save();const bx=el.getBoundingClientRect();refresh();routeAll().then(refresh).catch(()=>{});if(p.done){fxSparkle(bx.left+bx.width/2,bx.top+bx.height/2);toast('Отмечено: сделал');if(d.points.length&&d.points.every(x=>x.done))setTimeout(()=>celebrate(d.points.length),250)}}
+  else if(a==='done'&&p){p.done=!p.done;save();const bx=el.getBoundingClientRect();refresh();if(p.done){fxSparkle(bx.left+bx.width/2,bx.top+bx.height/2);toast('Отмечено: сделал');if(d.points.length&&d.points.every(x=>x.done))setTimeout(()=>celebrate(d.points.length),250)}}
   else if(a==='mv'&&p){const to=el.dataset.to,i=d.points.indexOf(p);d.points.splice(i,1);p.win=to;p.role=null;d.points.push(p);save();refresh();await routeAll();refresh();
     toast('Перенесено во время '+WINS.find(w=>w.id===to).full)}
   else if(a==='setT'){const tt=el.dataset.t,q=$('#q_'+tt.replace(':','_')).value.trim();if(!q)return;busy('Ищу…');
