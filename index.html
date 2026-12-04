@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Маршрут">
 <title>Маршрут поверки</title>
-<!-- версия 2.4 -->
+<!-- версия 2.5 -->
 <style>/* required styles */
 
 .leaflet-pane,
@@ -785,6 +785,7 @@ button{cursor:pointer}
 .fxp{position:absolute;line-height:1;will-change:transform,opacity}
 .navtip{background:#fff;color:#000;border:1px solid #000;border-radius:6px;padding:1px 5px;font-size:11px;font-weight:700}
 .navtip:before{display:none}
+.appver{font-size:12px;font-weight:600;color:var(--muted);margin-left:6px}
 #pbody.nf::after{content:"";display:block;height:200px}
 .clog{flex-basis:100%}
 .call{white-space:nowrap;display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:8px;background:var(--ok);color:#fff;font-weight:650;font-size:13.5px;text-decoration:none}
@@ -900,7 +901,7 @@ textarea{min-height:90px;resize:vertical}
 <body>
 <div id="app" data-collapsed="0">
   <div id="top">
-    <h1>Маршрут поверки</h1>
+    <h1>Маршрут поверки <span class="appver" id="appVer"></span></h1>
     <button id="dayLabel" class="btn sm" title="Сменить день"></button>
     <div id="tools">
       <button class="btn pri" id="bImport">Загрузить Excel</button>
@@ -959,7 +960,8 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
 (function(){
 'use strict';
 const $=(s,r)=>(r||document).querySelector(s);
-const APP_VERSION='2.4';
+const APP_VERSION='2.5';
+setTimeout(()=>{const e=document.getElementById('appVer');if(e)e.textContent='v'+APP_VERSION},0);
 const GC_CODE='kamal';/* имя сайта GoatCounter: https://ИМЯ.goatcounter.com */
 if(GC_CODE&&location.protocol.startsWith('http')){const s=document.createElement('script');s.async=true;s.dataset.goatcounter='https://'+GC_CODE+'.goatcounter.com/count';s.src='https://gc.zgo.at/count.js';document.head.appendChild(s)}
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1285,19 +1287,21 @@ function allRoles(){
   const l=allPts().filter(p=>p.lat!=null);
   return {rs:(l.find(p=>p.arole==='start'&&!p.done)||null),rf:l.find(p=>p.arole==='finish'&&!p.done)||null};
 }
+const genStart=()=>day().points.some(p=>p.done)?null:(S.start||null);
 function allEnds(){
-  const res={};let cur=S.start||null;
+  const res={};let cur=genStart();
   const lastWinId=([...WINS].reverse().find(w=>winPts(w.id).some(p=>p.lat!=null&&!p.done))||{}).id;
   WINS.forEach(w=>{
     const c=S.wcfg[w.id],pts=winPts(w.id).filter(p=>p.lat!=null),R=winRoles(w.id);
-    let s=c.start==='custom'?(c.startPt||null):c.start==='prev'?cur:(S.start||null);
+    let s=c.start==='custom'?(c.startPt||null):c.start==='prev'?cur:genStart();
     let f=(w.id===lastWinId&&pts.length)?finishPoint():null;
     if(R.rs)s=null;if(R.rf)f=null;
     res[w.id]={s,f};
-    if(pts.length){const l=pts[pts.length-1];cur=f||{lat:l.lat,lng:l.lng,label:'конец '+w.label}}
+    const todo=pts.filter(p=>!p.done);
+    if(todo.length){const l=todo[todo.length-1];cur=f||{lat:l.lat,lng:l.lng,label:'конец '+w.label}}
   });
   const a=S.acfg,R=allRoles();
-  res.all={s:R.rs?null:(S.start||null),f:R.rf?null:(finishPoint()||null)};
+  res.all={s:R.rs?null:genStart(),f:R.rf?null:(finishPoint()||null)};
   return res;
 }
 async function optimizeChain(only){
@@ -1317,11 +1321,11 @@ async function optimizeChain(only){
   const order={};WINS.forEach(w=>{const r=R[w.id];order[w.id]=winPts(w.id).filter(p=>p.lat!=null&&!p.done&&p!==r.rs&&p!==r.rf)});
   const active=w=>order[w].length>0||!!R[w].rs||!!R[w].rf;
   const startFor=(wid,c,cur)=>{
-    return R[wid].rs?idx(R[wid].rs):c.start==='custom'?idx(c.startPt):c.start==='prev'?cur:idx(S.start)};
+    return R[wid].rs?idx(R[wid].rs):c.start==='custom'?idx(c.startPt):c.start==='prev'?cur:idx(genStart())};
   const lastW=[...WINS].reverse().find(w=>active(w.id));
   const endFor=(wid,c)=>R[wid].rf?idx(R[wid].rf):(lastW&&lastW.id===wid&&finishPoint())?idx(finishPoint()):-1;
   const chainCost=ord=>{
-    let cur=idx(S.start),tot=0;
+    let cur=idx(genStart()),tot=0;
     WINS.forEach(w=>{if(!active(w.id))return;const c=S.wcfg[w.id],sI=startFor(w.id,c,cur),fI=endFor(w.id,c);
       let prev=sI;ord[w.id].forEach(p=>{tot+=dd(prev,idx(p));prev=idx(p)});
       if(fI>=0){tot+=dd(prev,fI);cur=fI}else cur=prev});
@@ -1329,7 +1333,7 @@ async function optimizeChain(only){
   };
   let best=null,bestC=Infinity;
   for(let round=0;round<4;round++){
-    let cur=idx(S.start);
+    let cur=idx(genStart());
     for(let wi=0;wi<WINS.length;wi++){
       const w=WINS[wi].id,c=S.wcfg[w],pts=order[w];if(!active(w))continue;
       const sI=startFor(w,c,cur);let fI=endFor(w,c);const realEnd=fI>=0;
@@ -1356,7 +1360,7 @@ async function optimizeChain(only){
 async function optimizeAll(){
   const d=day(),pts=allPts(),geo=pts.filter(p=>p.lat!=null),done=geo.filter(p=>p.done),R=allRoles(),a=S.acfg;
   const inner=geo.filter(p=>!p.done&&p!==R.rs&&p!==R.rf);
-  const sP=R.rs||S.start||null;
+  const sP=R.rs||genStart();
   const fP=R.rf||finishPoint()||null;
   let road=true,ord=inner;
   if(inner.length>1||(inner.length&&(sP||fP))){
