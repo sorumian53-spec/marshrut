@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Маршрут">
 <title>Маршрут поверки</title>
-<!-- версия 2.6 -->
+<!-- версия 2.7 -->
 <style>/* required styles */
 
 .leaflet-pane,
@@ -861,7 +861,7 @@ textarea{min-height:90px;resize:vertical}
 @media (prefers-color-scheme:dark){.call.called{color:#062a27}.leaflet-container a.call.called{color:#062a27}}
 .pin .cdot{position:absolute;right:-7px;bottom:-7px;width:14px;height:14px;border-radius:50%;background:var(--called);border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.5)}
 .clog{font-size:11px;line-height:1.2;color:var(--muted);align-self:center;cursor:pointer;max-width:100%}
-.noteinp{width:100%;margin-top:6px;min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:0 9px;font-size:14px}
+.noteinp{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;width:100%;margin-top:6px;min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:0 9px;font-size:14px}
 .nchips{display:none;flex-wrap:wrap;gap:5px;margin-top:5px}
 .noteinp:focus~.nchips{display:flex}
 .nchip{border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:999px;padding:4px 10px;font-size:12.5px;min-height:30px}
@@ -960,7 +960,7 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
 (function(){
 'use strict';
 const $=(s,r)=>(r||document).querySelector(s);
-const APP_VERSION='2.6';
+const APP_VERSION='2.7';
 setTimeout(()=>{const e=document.getElementById('appVer');if(e)e.textContent='v'+APP_VERSION},0);
 const GC_CODE='kamal';/* имя сайта GoatCounter: https://ИМЯ.goatcounter.com */
 if(GC_CODE&&location.protocol.startsWith('http')){const s=document.createElement('script');s.async=true;s.dataset.goatcounter='https://'+GC_CODE+'.goatcounter.com/count';s.src='https://gc.zgo.at/count.js';document.head.appendChild(s)}
@@ -1468,11 +1468,11 @@ function holdDrag(mk,onDone){
 })();
 let mode=null; // {type, ...}
 const FLAG='<svg class="flag" viewBox="0 0 14 16" width="14" height="16" aria-hidden="true"><path d="M2.5 1v14" stroke="#111" stroke-width="1.8" stroke-linecap="round"/><path d="M2.5 1.6h9l-2.8 3.4 2.8 3.4h-9z" fill="#ffc400" stroke="#111" stroke-width="1.1" stroke-linejoin="round"/></svg>';
-function pinIcon(txt,c,cls,note,addr,role,tm){
+function pinIcon(txt,c,cls,note,addr,role,tm,dx){
   const short=note?(note.length>24?note.slice(0,23)+'…':note):'';
   const tags=(note||addr||tm)?'<div class="pin-tags" style="--c:'+c+'">'+(tm?'<div class="pin-time">'+esc(tm)+'</div>':'')+(note?'<div class="pin-note">'+esc(short)+'</div>':'')+(addr?'<div class="pin-addr">'+esc(addr)+'</div>':'')+'</div>':'';
   const rb=role?'<i class="rb'+(role==='finish'?' f':'')+'">'+(role==='finish'?'Ф':'С')+'</i>':'';
-  return L.divIcon({className:'',iconSize:[30,30],iconAnchor:[15,15],
+  return L.divIcon({className:'',iconSize:[30,30],iconAnchor:[15-(dx||0),15],
     html:'<div class="pin '+(cls||'')+'" style="--c:'+c+'"><span>'+esc(txt)+'</span>'+(note?FLAG:'')+(tm?'<i class="tmb"></i>':'')+rb+((cls||'').indexOf('called')>-1?'<i class="cdot"></i>':'')+'</div>'+tags});
 }
 function applyNotesClass(){const c=map.getContainer(),z=map.getZoom();c.classList.toggle('no-notes',!S.ui.notes);c.classList.toggle('z-notes',z>=15);c.classList.toggle('z-addr',z>=16.5)}
@@ -1524,9 +1524,14 @@ map.on('moveend zoomend',drawArrows);
 function drawMap(){
   layer.clearLayers(); const d=day();arrowRoutes=[];
   const addLine=(r,color,weight)=>{L.polyline(r.coords,{color,weight,opacity:.9,lineJoin:'round',dashArray:r.fallback?'6 8':null}).addTo(layer);arrowRoutes.push({coords:r.coords})};
+  const offs=new Map(),grp=new Map();
+  {const vis=d.allOn?allPts():WINS.filter(w=>d.vis[w.id]).flatMap(w=>winPts(w.id));
+    vis.forEach(p=>{if(p.lat==null)return;const k=p.lat.toFixed(4)+','+p.lng.toFixed(4);(grp.get(k)||grp.set(k,[]).get(k)).push(p)});
+    grp.forEach(l=>{if(l.length<2)return;l.sort((a,b)=>WINS.findIndex(w=>w.id===a.win)-WINS.findIndex(w=>w.id===b.win));l.forEach((p,i)=>offs.set(p.id,(i-(l.length-1)/2)*24))})}
+  const zOf=p=>100+(WINS.length-Math.max(0,WINS.findIndex(w=>w.id===p.win)))*10;
   const addPin=(p,i,color,role)=>{
     const cls=(p.approx?'approx ':'')+(p.done?'done ':'')+(p.calls&&p.calls.length?'called ':'')+(p.id===selId?'sel':'');
-    const mk=L.marker([p.lat,p.lng],{draggable:false,icon:pinIcon(i+1,color,cls,p.done?'':p.note,p.addr,role,p.done?'':p.tm),zIndexOffset:p.id===selId?1000:100});
+    const mk=L.marker([p.lat,p.lng],{draggable:false,icon:pinIcon(i+1,color,cls,p.done?'':p.note,p.addr,role,p.done?'':p.tm,offs.get(p.id)),zIndexOffset:p.id===selId?1000:zOf(p)});
     mk.on('click',()=>selectPoint(p.id));
     holdDrag(mk,async ll=>{p.lat=ll.lat;p.lng=ll.lng;p.approx=false;save();await routeAll();refresh()});
     mk.addTo(layer);
@@ -1981,7 +1986,7 @@ let justDragged=false,rowDragging=false;
   const pb=$('#pbody');
   pb.addEventListener('click',e=>{if(justDragged){e.stopPropagation();e.preventDefault()}},true);
   pb.addEventListener('touchmove',e=>{if(rowDragging)e.preventDefault()},{passive:false});
-  pb.addEventListener('contextmenu',e=>{if(e.target.closest('.win li'))e.preventDefault()});
+  pb.addEventListener('contextmenu',e=>{if(e.target.closest('.noteinp'))return;if(e.target.closest('.win li'))e.preventDefault()});
   pb.addEventListener('pointerdown',e=>{
     if(tab!=='routes'||e.button>0)return;
     const li=e.target.closest('.win li[data-id]');
