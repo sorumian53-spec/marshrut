@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Маршрут">
 <title>Маршрут поверки</title>
-<!-- версия 2.7 -->
+<!-- версия 2.8 -->
 <style>/* required styles */
 
 .leaflet-pane,
@@ -846,6 +846,8 @@ textarea{min-height:90px;resize:vertical}
 .tag.tm{background:#f59e0b;color:#1b1300;font-weight:700}
 .tag.pl{background:var(--chip);font-weight:600}
 .pin-tags{position:absolute;left:35px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:2px;align-items:flex-start;pointer-events:none}
+.pin-tags.tg-up{top:auto;bottom:calc(50% - 8px);transform:none}
+.pin-tags.tg-dn{top:calc(50% - 8px);transform:none}
 .pin-note,.pin-addr{display:none;white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis;
   font:600 11px/1.25 system-ui,sans-serif;color:var(--ink);background:var(--surface);opacity:.93;border-left:3px solid var(--c);border-radius:3px;padding:1px 5px;
   box-shadow:0 1px 3px rgba(0,0,0,.35)}
@@ -907,6 +909,7 @@ textarea{min-height:90px;resize:vertical}
       <button class="btn pri" id="bImport">Загрузить Excel</button>
       <button class="btn" id="bOpt">Оптимизировать</button>
       <button class="btn" id="bExport">Картинка / список</button>
+      <button class="btn" id="bSnd" aria-pressed="true" title="Звуки вкл/выкл" aria-label="Звуки">🔊</button>
     </div>
     <input type="file" id="file" accept=".xlsx,.xls,.xlsm,.csv" hidden>
   </div>
@@ -960,7 +963,7 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
 (function(){
 'use strict';
 const $=(s,r)=>(r||document).querySelector(s);
-const APP_VERSION='2.7';
+const APP_VERSION='2.8';
 setTimeout(()=>{const e=document.getElementById('appVer');if(e)e.textContent='v'+APP_VERSION},0);
 const GC_CODE='kamal';/* имя сайта GoatCounter: https://ИМЯ.goatcounter.com */
 if(GC_CODE&&location.protocol.startsWith('http')){const s=document.createElement('script');s.async=true;s.dataset.goatcounter='https://'+GC_CODE+'.goatcounter.com/count';s.src='https://gc.zgo.at/count.js';document.head.appendChild(s)}
@@ -998,7 +1001,7 @@ function loadJSON(k,def){try{const v=localStorage.getItem(k);return v?JSON.parse
 function saveJSON(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 let S=loadJSON(LS,null)||{};
 S.day=S.day||todayStr(); S.days=S.days||{}; S.city=S.city||'Ангарск';
-S.ui=Object.assign({ph:0.42,notes:true,opt:'dist'},S.ui||{});
+S.ui=Object.assign({ph:0.42,notes:true,opt:'dist',snd:true},S.ui||{});
 S.start=S.start||null; S.finish=S.finish||null; S.finishMode=S.finishMode||'none';
 S.wcfg=S.wcfg||{};
 const WDEF={am:{start:'general',finish:'none'},pm:{start:'prev',finish:'none'},ev:{start:'prev',finish:'none'}};
@@ -1468,11 +1471,11 @@ function holdDrag(mk,onDone){
 })();
 let mode=null; // {type, ...}
 const FLAG='<svg class="flag" viewBox="0 0 14 16" width="14" height="16" aria-hidden="true"><path d="M2.5 1v14" stroke="#111" stroke-width="1.8" stroke-linecap="round"/><path d="M2.5 1.6h9l-2.8 3.4 2.8 3.4h-9z" fill="#ffc400" stroke="#111" stroke-width="1.1" stroke-linejoin="round"/></svg>';
-function pinIcon(txt,c,cls,note,addr,role,tm,dx){
+function pinIcon(txt,c,cls,note,addr,role,tm,off){off=off||{dy:0,side:0};
   const short=note?(note.length>24?note.slice(0,23)+'…':note):'';
-  const tags=(note||addr||tm)?'<div class="pin-tags" style="--c:'+c+'">'+(tm?'<div class="pin-time">'+esc(tm)+'</div>':'')+(note?'<div class="pin-note">'+esc(short)+'</div>':'')+(addr?'<div class="pin-addr">'+esc(addr)+'</div>':'')+'</div>':'';
+  const tags=(note||addr||tm)?'<div class="pin-tags'+(off.side<0?' tg-up':off.side>0?' tg-dn':'')+'" style="--c:'+c+'">'+(tm?'<div class="pin-time">'+esc(tm)+'</div>':'')+(note?'<div class="pin-note">'+esc(short)+'</div>':'')+(addr?'<div class="pin-addr">'+esc(addr)+'</div>':'')+'</div>':'';
   const rb=role?'<i class="rb'+(role==='finish'?' f':'')+'">'+(role==='finish'?'Ф':'С')+'</i>':'';
-  return L.divIcon({className:'',iconSize:[30,30],iconAnchor:[15-(dx||0),15],
+  return L.divIcon({className:'',iconSize:[30,30],iconAnchor:[15,15-off.dy],
     html:'<div class="pin '+(cls||'')+'" style="--c:'+c+'"><span>'+esc(txt)+'</span>'+(note?FLAG:'')+(tm?'<i class="tmb"></i>':'')+rb+((cls||'').indexOf('called')>-1?'<i class="cdot"></i>':'')+'</div>'+tags});
 }
 function applyNotesClass(){const c=map.getContainer(),z=map.getZoom();c.classList.toggle('no-notes',!S.ui.notes);c.classList.toggle('z-notes',z>=15);c.classList.toggle('z-addr',z>=16.5)}
@@ -1527,7 +1530,7 @@ function drawMap(){
   const offs=new Map(),grp=new Map();
   {const vis=d.allOn?allPts():WINS.filter(w=>d.vis[w.id]).flatMap(w=>winPts(w.id));
     vis.forEach(p=>{if(p.lat==null)return;const k=p.lat.toFixed(4)+','+p.lng.toFixed(4);(grp.get(k)||grp.set(k,[]).get(k)).push(p)});
-    grp.forEach(l=>{if(l.length<2)return;l.sort((a,b)=>WINS.findIndex(w=>w.id===a.win)-WINS.findIndex(w=>w.id===b.win));l.forEach((p,i)=>offs.set(p.id,(i-(l.length-1)/2)*24))})}
+    grp.forEach(l=>{if(l.length<2)return;l.sort((a,b)=>WINS.findIndex(w=>w.id===a.win)-WINS.findIndex(w=>w.id===b.win));l.forEach((p,i)=>offs.set(p.id,l.length===2?{dy:i?17:-17,side:i?1:-1}:{dy:(i-(l.length-1)/2)*50,side:0}))})}
   const zOf=p=>100+(WINS.length-Math.max(0,WINS.findIndex(w=>w.id===p.win)))*10;
   const addPin=(p,i,color,role)=>{
     const cls=(p.approx?'approx ':'')+(p.done?'done ':'')+(p.calls&&p.calls.length?'called ':'')+(p.id===selId?'sel':'');
@@ -1650,7 +1653,7 @@ function nearestTodo(){
   let list;
   if(d.allOn)list=allPts().filter(todo);
   else{const w=WINS.find(w=>winPts(w.id).some(todo));list=w?winPts(w.id).filter(todo):[]}
-  let best=null;list.forEach(p=>{const dd=hav(lastFix,p);if(!best||dd<best.d)best={p,d:dd}});return best;
+  return list.length?{p:list[0],d:hav(lastFix,list[0])}:null;
 }
 const navTxt=(m,s)=>(m<1000?Math.round(m)+' м':km(m)+' км')+(s?' · '+fmtDur(s):'');
 function drawNav(){
@@ -1833,6 +1836,7 @@ $('#file').onchange=async e=>{
   try{importDialog(parseWorkbook(await f.arrayBuffer()))}catch(err){toast('Не удалось прочитать файл: '+err.message)}
   e.target.value='';
 };
+$('#bSnd').onclick=()=>{S.ui.snd=!S.ui.snd;save();updSnd();if(S.ui.snd){sndDone();toast('Звуки включены')}else toast('Звуки выключены')};
 $('#bOpt').onclick=()=>{osrmDownUntil=0;buildAll(true)};
 
 /* ---------- Интерфейс: панель ---------- */
@@ -1928,7 +1932,7 @@ $('#pbody').addEventListener('click',async e=>{
   else if(a==='del'&&p)confirmDlg('Удалить адрес «'+p.addr+'» из маршрута?','Удалить',()=>delPoint(p));
   else if(a==='install'){if(installEv){installEv.prompt();installEv.userChoice.finally(()=>{installEv=null;renderPanel()})}}
   else if(a==='unlog'&&p){const last=(p.calls||[]).pop();save();renderPanel();drawMap();toast('Последняя запись о звонке удалена',()=>{(p.calls=p.calls||[]).push(last);save();renderPanel();drawMap()})}
-  else if(a==='done'&&p){p.done=!p.done;save();const bx=el.getBoundingClientRect();refresh();if(p.done){fxSparkle(bx.left+bx.width/2,bx.top+bx.height/2);toast('Отмечено: сделал');if(d.points.length&&d.points.every(x=>x.done))setTimeout(()=>celebrate(d.points.length),250)}}
+  else if(a==='done'&&p){p.done=!p.done;save();const bx=el.getBoundingClientRect();refresh();if(p.done){sndDone();fxSparkle(bx.left+bx.width/2,bx.top+bx.height/2);toast('Отмечено: сделал');if(d.points.length&&d.points.every(x=>x.done))setTimeout(()=>celebrate(d.points.length),250)}}
   else if(a==='mv'&&p){const to=el.dataset.to,i=d.points.indexOf(p);d.points.splice(i,1);p.win=to;p.role=null;d.points.push(p);save();refresh();await routeAll();refresh();
     toast('Перенесено во время '+WINS.find(w=>w.id===to).full)}
   else if(a==='setT'){const tt=el.dataset.t,q=$('#q_'+tt.replace(':','_')).value.trim();if(!q)return;busy('Ищу…');
@@ -2241,6 +2245,23 @@ function editDialog(p){
   $('#eMap').onclick=()=>{closeDlg();setMode({type:'point',id:p.id},'Нажмите на карте, где «'+p.addr+'»');setSize(0)};
   $('#eDel').onclick=()=>confirmDlg('Удалить адрес «'+p.addr+'» из маршрута?','Удалить',()=>delPoint(p));
 }
+let AC=null;
+function audio(){if(!S.ui.snd)return null;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();return AC}catch(e){return null}}
+function tone(f,t0,dur,vol,type,f2){const a=audio();if(!a)return;const o=a.createOscillator(),g=a.createGain(),t=a.currentTime+t0;
+  o.type=type||'sine';o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);
+  g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol||.18,t+.012);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  o.connect(g).connect(a.destination);o.start(t);o.stop(t+dur+.03)}
+const SND_PENTA=[523.25,587.33,659.25,783.99,880,1046.5,1174.7];
+function sndDone(){if(!S.ui.snd)return;const v=Math.floor(Math.random()*4),n=SND_PENTA,r=()=>n[Math.floor(Math.random()*5)];
+  if(v===0){tone(n[2],0,.12,.16,'triangle');tone(n[4],.08,.16,.16,'triangle');tone(n[5],.17,.26,.14,'triangle')}
+  else if(v===1){tone(300,0,.16,.2,'sine',900);tone(1318.5,.14,.22,.12,'triangle')}
+  else if(v===2){const a=r();tone(a,0,.1,.15,'square');tone(a*1.5,.07,.1,.12,'square');tone(a*2,.14,.22,.12,'triangle')}
+  else{[0,1,2,3].forEach(i=>tone(n[i+1]*1.0,i*.055,.14,.13,'sine'));tone(2093,.24,.25,.07,'sine')}}
+function sndFanfare(){if(!S.ui.snd)return;const c=[523.25,659.25,783.99,1046.5];
+  c.forEach((f,i)=>tone(f,i*.13,.22,.17,'triangle'));
+  [523.25,659.25,783.99,1046.5].forEach(f=>tone(f,.56,.7,.12,'triangle'));tone(261.6,.56,.7,.14,'sine');tone(2093,.7,.5,.06,'sine')}
+function updSnd(){const b=document.getElementById('bSnd');if(b){b.setAttribute('aria-pressed',!!S.ui.snd);b.textContent=S.ui.snd?'🔊':'🔇'}}
+document.addEventListener('DOMContentLoaded',updSnd);setTimeout(updSnd,0);
 let fxBag=[],fxLast=-1;
 function fxNext(){if(!fxBag.length){fxBag=[0,1,2,3,4,5,6,7,8,9];for(let i=9;i>0;i--){const j=Math.floor(Math.random()*(i+1));[fxBag[i],fxBag[j]]=[fxBag[j],fxBag[i]]}
   if(fxBag[fxBag.length-1]===fxLast)fxBag.unshift(fxBag.pop())}
@@ -2276,6 +2297,7 @@ function fxSparkle(cx,cy,force){
 }
 function celebrate(n){
   const reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  sndFanfare();
   const box=document.createElement('div');box.className='cele';
   box.innerHTML='<div class="cele-card"><div class="cele-em">🎉</div><b>Смена закончена!</b><div>Все адреса ('+n+') сделаны.<br>Отличная работа — можно ехать домой! 🏠</div></div>';
   document.body.appendChild(box);
