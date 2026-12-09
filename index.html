@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Маршрут">
 <title>Маршрут поверки</title>
-<!-- версия 2.8 -->
+<!-- версия 2.9 -->
 <style>/* required styles */
 
 .leaflet-pane,
@@ -859,6 +859,8 @@ textarea{min-height:90px;resize:vertical}
 .win li.sel{background:var(--chip)}
 .win li.done .ad{text-decoration:line-through;color:var(--muted)}
 .win li.done .n{background:#8d96a0}
+.call:not(.called){background:#00e640;color:#03280e;box-shadow:0 0 0 1px #00b52f inset,0 1px 6px rgba(0,230,64,.55)}
+.leaflet-container a.call:not(.called){color:#03280e}
 .call.called{background:var(--called)}
 @media (prefers-color-scheme:dark){.call.called{color:#062a27}.leaflet-container a.call.called{color:#062a27}}
 .pin .cdot{position:absolute;right:-7px;bottom:-7px;width:14px;height:14px;border-radius:50%;background:var(--called);border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.5)}
@@ -963,7 +965,7 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
 (function(){
 'use strict';
 const $=(s,r)=>(r||document).querySelector(s);
-const APP_VERSION='2.8';
+const APP_VERSION='2.9';
 setTimeout(()=>{const e=document.getElementById('appVer');if(e)e.textContent='v'+APP_VERSION},0);
 const GC_CODE='kamal';/* имя сайта GoatCounter: https://ИМЯ.goatcounter.com */
 if(GC_CODE&&location.protocol.startsWith('http')){const s=document.createElement('script');s.async=true;s.dataset.goatcounter='https://'+GC_CODE+'.goatcounter.com/count';s.src='https://gc.zgo.at/count.js';document.head.appendChild(s)}
@@ -1001,7 +1003,7 @@ function loadJSON(k,def){try{const v=localStorage.getItem(k);return v?JSON.parse
 function saveJSON(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 let S=loadJSON(LS,null)||{};
 S.day=S.day||todayStr(); S.days=S.days||{}; S.city=S.city||'Ангарск';
-S.ui=Object.assign({ph:0.42,notes:true,opt:'dist',snd:true},S.ui||{});
+S.ui=Object.assign({ph:0.42,notes:true,opt:'dist',snd:true},S.ui||{});S.ui.opt='dist';
 S.start=S.start||null; S.finish=S.finish||null; S.finishMode=S.finishMode||'none';
 S.wcfg=S.wcfg||{};
 const WDEF={am:{start:'general',finish:'none'},pm:{start:'prev',finish:'none'},ev:{start:'prev',finish:'none'}};
@@ -1010,6 +1012,9 @@ S.acfg={start:'general',finish:'none'};
 WINS.forEach(w=>{S.wcfg[w.id]=Object.assign({},WDEF[w.id])});
 Object.values(S.days).forEach(dd=>{const seen=new Set();dd.points=(dd.points||[]).filter(p=>{if(!p||seen.has(p.id))return false;seen.add(p.id);return true})});
 let GCACHE=loadJSON(GC,{});
+const LEARN_K='marshrut-learn-v1';
+let LEARN=loadJSON(LEARN_K,{houses:{},areas:{}});if(!LEARN.houses)LEARN.houses={};if(!LEARN.areas)LEARN.areas={};
+const saveLearn=()=>{try{localStorage.setItem(LEARN_K,JSON.stringify(LEARN))}catch(e){}};
 const save=()=>saveJSON(LS,S);
 const saveGC=()=>saveJSON(GC,GCACHE);
 function day(){
@@ -1138,11 +1143,13 @@ async function geocodeOvp(P,city){
   const bb=CITY[city]||CITY['Ангарск'],B='('+[bb.b,bb.l,bb.t,bb.r].join(',')+')';
   const parts=P.n.split('/'),dig=parts.every(a=>/^\d/.test(a)),tp=parts.map(a=>a.replace(/[а-я]$/,'')).join('|');
   const lp='(к|К)вартал ?(А|а)|(м|М)икрорайон ?(А|а)|(А|а) (к|К)вартал|(А|а) (м|М)икрорайон';
-  const nameRe=dig?tp:lp;
+  const LA=LEARN.areas[learnedAreaKey(city,P)],ln=(LA&&LA.names||[]).filter(n=>/^[0-9A-Za-zА-Яа-яЁё .\-\/]+$/.test(n)).map(n=>n.replace(/[.]/g,'[.]').replace(/\//g,'/'));
+  const tp2=[tp].concat(ln).filter(Boolean).join('|');
+  const nameRe=(dig||ln.length)?tp2:lp;
   let q='[out:json][timeout:25];(way["name"~"'+nameRe+'"]["place"]'+B+';way["name"~"'+nameRe+'"]["landuse"]'+B+';rel["name"~"'+nameRe+'"]["place"]'+B+';rel["name"~"'+nameRe+'"]["landuse"]'+B+';)->.ar;.ar map_to_area->.a;(.ar;';
-  if(dig)for(const k of ['street','place','suburb','quarter','neighbourhood'])q+='nwr["addr:'+k+'"~"'+tp+'"]'+B+';';
+  if(dig||ln.length)for(const k of ['street','place','suburb','quarter','neighbourhood'])q+='nwr["addr:'+k+'"~"'+tp2+'"]'+B+';';
   q+='nwr(area.a)["addr:housenumber"~"'+hp+'"];);out center tags 600;';
-  const els=await ovp(q),st=ovpStrict(P);
+  const els=await ovp(q),st=ovpStrict(P).concat(ln.map(n=>new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i')));
   const okTag=e=>OVP_STREETKEYS.some(k=>e.tags&&e.tags[k]&&st.some(r=>r.test(e.tags[k])));
   const areas=els.filter(e=>!(e.tags&&e.tags['addr:housenumber'])&&e.tags&&e.tags.name&&st.some(r=>r.test(e.tags.name))&&ovpC(e));
   const houses=els.filter(e=>e.tags&&e.tags['addr:housenumber']&&ovpC(e));
@@ -1161,7 +1168,10 @@ async function geocodeOvp(P,city){
 }
 async function geocodeArea(P,city){
   try{const o=await geocodeOvp(P,city);if(o)return o}catch(e){}
-  return geocodeArea0(P,city);
+  const r=await geocodeArea0(P,city);if(r)return r;
+  const LA=LEARN.areas[learnedAreaKey(city,P)];
+  if(LA&&LA.pts.length){const s=LA.pts.reduce((a,q)=>({lat:a.lat+q.lat,lng:a.lng+q.lng}),{lat:0,lng:0});return {lat:s.lat/LA.pts.length,lng:s.lng/LA.pts.length,approx:true,place:''}}
+  return null;
 }
 async function geocodeArea0(P,city){
   const nm=P.kind==='kv'?'квартал':'микрорайон',re=tokRe(P.n),cands=[];
@@ -1189,7 +1199,33 @@ async function streetSearch(P,prefix,box,city){
   }
   return {hit:null,res};
 }
+function geoKeyOf(raw,city){
+  const sp=splitPlace(raw),P=parseAddr(sp.rest),place=sp.place;
+  return {sp,P,place,key:city+'|'+(place?place+'|':'')+(P?P.kind+P.n+'|'+P.house:String(sp.rest).trim().toLowerCase())};
+}
+const learnedAreaKey=(city,P)=>city+'|'+P.kind+'|'+P.n;
+async function learnPlace(p){
+  try{
+    const city=day().city,{sp,P,key}=geoKeyOf(p.addr,city);
+    if(p.lat==null)return;
+    LEARN.houses[key]={lat:p.lat,lng:p.lng,place:sp.place||''};GCACHE[key]={lat:p.lat,lng:p.lng,approx:false,place:sp.place||''};FAIL.delete(key);saveGC();saveLearn();
+    if(!P||P.kind==='street'||sp.place){toast('Запомнил положение этого дома');return}
+    const els=await ovpAt({lat:p.lat,lng:p.lng});
+    const tokOk=s=>{if(!s)return false;const a=detectArea(s);if(a&&a.kind===P.kind&&normH(a.n)===normH(P.n))return true;return P.n.split('/').every(x=>tokRe(x).test(s))};
+    const names=new Set();
+    els.filter(e=>!(e.tags&&e.tags['addr:housenumber'])&&e.tags&&e.tags.name&&tokOk(e.tags.name)).forEach(e=>names.add(e.tags.name));
+    const hs=els.filter(e=>e.tags&&e.tags['addr:housenumber']&&ovpC(e)).map(e=>({e,d:hav(ovpC(e),p)})).sort((x,y)=>x.d-y.d)[0];
+    const seen=[];
+    if(hs&&hs.d<=35)OVP_STREETKEYS.forEach(k=>{const v=hs.e.tags[k];if(v&&k!=='name'&&tokOk(v)){names.add(v);seen.push(k+'='+v)}});
+    const ak=learnedAreaKey(city,P),A=LEARN.areas[ak]||(LEARN.areas[ak]={names:[],pts:[]});
+    names.forEach(n=>{if(!A.names.includes(n))A.names.push(n)});
+    A.pts=A.pts.filter(q=>hav(q,p)>15);A.pts.push({lat:p.lat,lng:p.lng});if(A.pts.length>30)A.pts.shift();
+    saveLearn();
+    toast(names.size?'Запомнил: в OSM это «'+[...names][0]+'»'+(seen[0]?' ('+seen[0].split('=')[0]+')':''):'Запомнил положение дома; как квартал записан в OSM, определить не удалось');
+  }catch(e){toast('Запомнил положение дома')}
+}
 async function geocodeAddr(raw,city,force){
+  {const g=geoKeyOf(raw,city),lh=LEARN.houses[g.key];if(lh)return {lat:lh.lat,lng:lh.lng,approx:false,place:lh.place||''}}
   const sp=splitPlace(raw),P=parseAddr(sp.rest),place=sp.place;
   const key=city+'|'+(place?place+'|':'')+(P?P.kind+P.n+'|'+P.house:String(sp.rest).trim().toLowerCase());
   if(!force&&GCACHE[key]) return GCACHE[key];
@@ -1536,7 +1572,7 @@ function drawMap(){
     const cls=(p.approx?'approx ':'')+(p.done?'done ':'')+(p.calls&&p.calls.length?'called ':'')+(p.id===selId?'sel':'');
     const mk=L.marker([p.lat,p.lng],{draggable:false,icon:pinIcon(i+1,color,cls,p.done?'':p.note,p.addr,role,p.done?'':p.tm,offs.get(p.id)),zIndexOffset:p.id===selId?1000:zOf(p)});
     mk.on('click',()=>selectPoint(p.id));
-    holdDrag(mk,async ll=>{p.lat=ll.lat;p.lng=ll.lng;p.approx=false;save();await routeAll();refresh()});
+    holdDrag(mk,async ll=>{p.lat=ll.lat;p.lng=ll.lng;p.approx=false;save();learnPlace(p);await routeAll();refresh()});
     mk.addTo(layer);
   };
   if(d.allOn){
@@ -1636,8 +1672,8 @@ map.on('click',async e=>{
   if(!mode){if(selId){selId=null;drawMap();renderPanel()}return}
   const m=mode, ll=e.latlng; setMode(null); setSize(1);
   if(m.type==='target'){assignTarget(m.t,{lat:ll.lat,lng:ll.lng,label:'точка на карте'});await routeAll()}
-  else if(m.type==='point'){const p=day().points.find(x=>x.id===m.id);if(p){p.lat=ll.lat;p.lng=ll.lng;p.approx=false;save();await routeWindow(p.win)}}
-  else if(m.type==='add'){const p=newPoint(m.addr,m.win);p.lat=ll.lat;p.lng=ll.lng;day().points.push(p);save();await routeWindow(m.win)}
+  else if(m.type==='point'){const p=day().points.find(x=>x.id===m.id);if(p){p.lat=ll.lat;p.lng=ll.lng;p.approx=false;save();learnPlace(p);await routeWindow(p.win)}}
+  else if(m.type==='add'){const p=newPoint(m.addr,m.win);p.lat=ll.lat;p.lng=ll.lng;day().points.push(p);save();learnPlace(p);await routeWindow(m.win)}
   refresh();
 });
 $('#bannerCancel').onclick=()=>{setMode(null);setSize(1)};
@@ -1870,7 +1906,7 @@ function renderPanel(){
 }
 function endsStrip(){
   return '<div class="ends-strip addbar"><button class="btn pri" data-a="add">+ Адрес</button>'
-    +'<div class="seg" role="group" aria-label="Оптимизировать"><button data-a="optmode" data-v="dist" aria-pressed="'+(S.ui.opt!=='time')+'">Короче по расстоянию</button><button data-a="optmode" data-v="time" aria-pressed="'+(S.ui.opt==='time')+'">Быстрее по времени</button></div></div>';
+    +'</div>';
 }
 let NOTES=[];
 function topNotes(){
@@ -1926,7 +1962,7 @@ $('#pbody').addEventListener('click',async e=>{
       layer.eachLayer(l=>{if(l.getLatLng&&Math.abs(l.getLatLng().lat-p.lat)<1e-9&&Math.abs(l.getLatLng().lng-p.lng)<1e-9&&l.openPopup)l.openPopup()})}else editDialog(p)}
   else if(a==='role'&&p)roleMenu(el,p);
   else if(a==='nchip')window.__noteChip(el);
-  else if(a==='optmode'){const v=el.dataset.v;if(S.ui.opt!==v){S.ui.opt=v;save();renderPanel();busy('Перестраиваю по '+(v==='time'?'времени':'расстоянию')+'…');try{osrmDownUntil=0;await optimizeChain();if(d.allOn)await optimizeAll()}finally{busy(null);refresh()}}}
+  else if(a==='learnReset'){confirmDlg('Забыть все запомненные дома и кварталы?','Забыть',()=>{LEARN={houses:{},areas:{}};saveLearn();renderPanel()})}
   else if(a==='optAll'){busy('Строю общий маршрут…');try{if(allPts().some(x=>x.lat==null))await geocodePending(allPts().filter(x=>x.lat==null));await optimizeAll()}finally{busy(null);refresh()}}
   else if(a==='edit'&&p)editDialog(p);
   else if(a==='del'&&p)confirmDlg('Удалить адрес «'+p.addr+'» из маршрута?','Удалить',()=>delPoint(p));
@@ -2108,6 +2144,7 @@ function htmlDays(){
     :'<div class="cur">Откройте страницу по ссылке https (не как файл). В Chrome: меню ⋮ → «Добавить на главный экран» → «Установить». Кнопка установки появится здесь сама, когда браузер её разрешит.</div>';
   return '<div class="card"><h3>Как приложение</h3>'+inst+'</div>'
     +'<div class="card"><h3>Открыть или создать день</h3><div class="row"><input type="date" id="nDay" class="grow" value="'+esc(S.day)+'" aria-label="Дата"><button class="btn pri" data-a="newDay">Открыть</button></div></div>'
+    +'<div class="card"><h3>Обучение адресов</h3><div class="cur">Запомнено домов: '+Object.keys(LEARN.houses).length+', кварталов и микрорайонов: '+Object.keys(LEARN.areas).length+'</div><div class="legend-hint">Если адрес не нашёлся, укажите дом на карте (⋮ → «На карте» или перенесите точку). Приложение запомнит дом и то, как квартал записан в OpenStreetMap, и в следующий раз найдёт похожие адреса само.</div>'+(Object.keys(LEARN.houses).length?'<button class="btn danger" data-a="learnReset">Забыть всё запомненное</button>':'')+'</div>'
     +'<div class="legend-hint">Версия приложения: '+APP_VERSION+'</div>'
     +'<h3 style="margin:10px 0 2px;font-size:14px">История</h3>'
     +(keys.length?keys.map(k=>{const dd=S.days[k],n=dd.points.length,dist=Object.entries(dd.routes||{}).reduce((t,e)=>e[0]==='all'?t:t+(e[1].dist||0),0);
@@ -2206,7 +2243,7 @@ function addAtDialog(ll){
     }catch(e){if(h())h().textContent='OpenStreetMap сейчас недоступен — впишите адрес вручную.'}
   })();
   $('#aGo').onclick=async()=>{const a=$('#aAddr').value.trim(),win=$('#aWin').value;if(!a){$('#aAddr').focus();return}closeDlg();
-    const p=newPoint(a,win);p.lat=ll.lat;p.lng=ll.lng;day().points.push(p);save();busy('Строю маршрут…');
+    const p=newPoint(a,win);p.lat=ll.lat;p.lng=ll.lng;day().points.push(p);save();learnPlace(p);busy('Строю маршрут…');
     try{await routeWindow(win)}catch(e){}busy(null);refresh();map.setView([p.lat,p.lng],Math.max(map.getZoom(),16))};
 }
 function addDialog(w){
@@ -2446,7 +2483,7 @@ window.addEventListener('appinstalled',()=>{installEv=null;toast('Приложе
 if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register('sw.js').catch(()=>{})}
 applyPanel();applyNotesClass();refresh();fit();
 window.addEventListener('resize',()=>map.invalidateSize());
-window.__app={fxSparkle,fxNext,S:()=>S,map,parseWorkbook,solveOpen,parseAddr,refresh,optimizeAll,optimizeChain,allPts,splitPlace,assignTime,assignRows,humanAddr,WINS,geocodeAddr};
+window.__app={learn:learnPlace,LEARN:()=>LEARN,fxSparkle,fxNext,S:()=>S,map,parseWorkbook,solveOpen,parseAddr,refresh,optimizeAll,optimizeChain,allPts,splitPlace,assignTime,assignRows,humanAddr,WINS,geocodeAddr};
 })();
 </script>
 </body>
