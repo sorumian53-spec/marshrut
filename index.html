@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Маршрут">
 <title>Маршрут поверки</title>
-<!-- версия 2.9 -->
+<!-- версия 2.10 -->
 <style>/* required styles */
 
 .leaflet-pane,
@@ -863,7 +863,7 @@ textarea{min-height:90px;resize:vertical}
 .leaflet-container a.call:not(.called){color:#03280e}
 .call.called{background:var(--called)}
 @media (prefers-color-scheme:dark){.call.called{color:#062a27}.leaflet-container a.call.called{color:#062a27}}
-.pin .cdot{position:absolute;right:-7px;bottom:-7px;width:14px;height:14px;border-radius:50%;background:var(--called);border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.5)}
+.pin .cdot{position:absolute;left:-7px;bottom:-7px;width:14px;height:14px;border-radius:50%;background:var(--called);border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.5)}
 .clog{font-size:11px;line-height:1.2;color:var(--muted);align-self:center;cursor:pointer;max-width:100%}
 .noteinp{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;width:100%;margin-top:6px;min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:0 9px;font-size:14px}
 .nchips{display:none;flex-wrap:wrap;gap:5px;margin-top:5px}
@@ -965,7 +965,7 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
 (function(){
 'use strict';
 const $=(s,r)=>(r||document).querySelector(s);
-const APP_VERSION='2.9';
+const APP_VERSION='2.10';
 setTimeout(()=>{const e=document.getElementById('appVer');if(e)e.textContent='v'+APP_VERSION},0);
 const GC_CODE='kamal';/* имя сайта GoatCounter: https://ИМЯ.goatcounter.com */
 if(GC_CODE&&location.protocol.startsWith('http')){const s=document.createElement('script');s.async=true;s.dataset.goatcounter='https://'+GC_CODE+'.goatcounter.com/count';s.src='https://gc.zgo.at/count.js';document.head.appendChild(s)}
@@ -1040,8 +1040,16 @@ function finishPoint(){
 const L2C={a:'а',c:'с',e:'е',o:'о',p:'р',x:'х',b:'в',k:'к',m:'м',h:'н',t:'т'};
 const normH=s=>String(s==null?'':s).toLowerCase().replace(/\s+/g,'').replace(/[a-z]/g,ch=>L2C[ch]||ch);
 /* Виды адресов Ангарска: «6м-15-56» и «7а-3-192» — микрорайон, «84-7-48» (просто число) — квартал, «Ленина-5-12» — улица */
+function normQuarter(s){
+  s=String(s).trim().replace(/[,;]+/g,' ').replace(/\s+/g,' ');let m;
+  if(m=/^(\d+(?:\s*\/\s*\d+)?[а-яё]?)\s*(микрорайон|мкр|квартал|кв-л|кв|м)\.?[\s-]*(?:д(?:ом)?\.?\s*)?(\d+[а-яё]?(?:\/\d+)?)(?:[\s-]*(?:кв(?:артира)?\.?|к\.?)?[\s-]*(\d+[а-яё]?))?$/i.exec(s)){
+    const w=m[2].toLowerCase(),mk=/^(микрорайон|мкр|м)$/.test(w),n=m[1].replace(/\s+/g,'');
+    return n+(mk&&/\d$/.test(n)?'м':'')+'-'+m[3]+(m[4]?'-'+m[4]:'')}
+  if(m=/^(\d+(?:\/\d+)?)\s+(\d+[а-яё]?)\s+(\d+)$/i.exec(s))return m[1]+'-'+m[2]+'-'+m[3];
+  return s;
+}
 function parseAddr(raw){
-  const sraw=String(raw).trim();
+  const sraw=normQuarter(raw);
   let sm=/^(.*?[а-яёa-z]{3,}.*?)\s+(\d+\s*[а-яёa-z]?(?:\/\d+[а-яёa-z]?)?)(?:\s*-\s*(.+))?$/i.exec(sraw);
   if(sm&&/\s/.test(sraw)){
     const st=sm[1].replace(/^(?:ул\.?|улица)\s+/i,'').trim();
@@ -1170,7 +1178,11 @@ async function geocodeArea(P,city){
   try{const o=await geocodeOvp(P,city);if(o)return o}catch(e){}
   const r=await geocodeArea0(P,city);if(r)return r;
   const LA=LEARN.areas[learnedAreaKey(city,P)];
-  if(LA&&LA.pts.length){const s=LA.pts.reduce((a,q)=>({lat:a.lat+q.lat,lng:a.lng+q.lng}),{lat:0,lng:0});return {lat:s.lat/LA.pts.length,lng:s.lng/LA.pts.length,approx:true,place:''}}
+  if(LA&&LA.pts.length){
+    const num=h=>parseInt(String(h||'').replace(/\D/g,''),10);
+    const want=num(P.house);let best=LA.pts[0],bd=1e9;
+    LA.pts.forEach(q=>{const d=isNaN(want)||isNaN(num(q.h))?1e8:Math.abs(num(q.h)-want);if(d<bd){bd=d;best=q}});
+    return {lat:best.lat,lng:best.lng,approx:true,place:''}}
   return null;
 }
 async function geocodeArea0(P,city){
@@ -1219,7 +1231,8 @@ async function learnPlace(p){
     if(hs&&hs.d<=35)OVP_STREETKEYS.forEach(k=>{const v=hs.e.tags[k];if(v&&k!=='name'&&tokOk(v)){names.add(v);seen.push(k+'='+v)}});
     const ak=learnedAreaKey(city,P),A=LEARN.areas[ak]||(LEARN.areas[ak]={names:[],pts:[]});
     names.forEach(n=>{if(!A.names.includes(n))A.names.push(n)});
-    A.pts=A.pts.filter(q=>hav(q,p)>15);A.pts.push({lat:p.lat,lng:p.lng});if(A.pts.length>30)A.pts.shift();
+    A.pts=A.pts.filter(q=>hav(q,p)>15);A.pts.push({lat:p.lat,lng:p.lng,h:P.house});if(A.pts.length>40)A.pts.shift();
+    for(const k of [...FAIL])if(k.startsWith(city+'|'+P.kind+P.n+'|'))FAIL.delete(k);
     saveLearn();
     toast(names.size?'Запомнил: в OSM это «'+[...names][0]+'»'+(seen[0]?' ('+seen[0].split('=')[0]+')':''):'Запомнил положение дома; как квартал записан в OSM, определить не удалось');
   }catch(e){toast('Запомнил положение дома')}
@@ -1572,7 +1585,7 @@ function drawMap(){
     const cls=(p.approx?'approx ':'')+(p.done?'done ':'')+(p.calls&&p.calls.length?'called ':'')+(p.id===selId?'sel':'');
     const mk=L.marker([p.lat,p.lng],{draggable:false,icon:pinIcon(i+1,color,cls,p.done?'':p.note,p.addr,role,p.done?'':p.tm,offs.get(p.id)),zIndexOffset:p.id===selId?1000:zOf(p)});
     mk.on('click',()=>selectPoint(p.id));
-    holdDrag(mk,async ll=>{p.lat=ll.lat;p.lng=ll.lng;p.approx=false;save();learnPlace(p);await routeAll();refresh()});
+    holdDrag(mk,async ll=>{p.lat=ll.lat;p.lng=ll.lng;p.approx=false;save();await routeAll();refresh()});
     mk.addTo(layer);
   };
   if(d.allOn){
@@ -1673,7 +1686,7 @@ map.on('click',async e=>{
   const m=mode, ll=e.latlng; setMode(null); setSize(1);
   if(m.type==='target'){assignTarget(m.t,{lat:ll.lat,lng:ll.lng,label:'точка на карте'});await routeAll()}
   else if(m.type==='point'){const p=day().points.find(x=>x.id===m.id);if(p){p.lat=ll.lat;p.lng=ll.lng;p.approx=false;save();learnPlace(p);await routeWindow(p.win)}}
-  else if(m.type==='add'){const p=newPoint(m.addr,m.win);p.lat=ll.lat;p.lng=ll.lng;day().points.push(p);save();learnPlace(p);await routeWindow(m.win)}
+  else if(m.type==='add'){const p=newPoint(m.addr,m.win);p.lat=ll.lat;p.lng=ll.lng;day().points.push(p);save();await routeWindow(m.win)}
   refresh();
 });
 $('#bannerCancel').onclick=()=>{setMode(null);setSize(1)};
@@ -1911,7 +1924,7 @@ function endsStrip(){
 let NOTES=[];
 function topNotes(){
   const c=new Map();
-  Object.values(S.days).forEach(dd=>(dd.points||[]).forEach(p=>{const n=String(p.note||'').trim();if(!n)return;const k=n.toLowerCase();const e=c.get(k);if(e)e.n++;else c.set(k,{t:n,n:1})}));
+  Object.values(S.days).forEach(dd=>(dd.points||[]).forEach(p=>String(p.note||'').split(/\s*,\s*/).forEach(n=>{n=n.trim();if(!n||n.length>40)return;const k=n.toLowerCase();const e=c.get(k);if(e)e.n++;else c.set(k,{t:n,n:1})})));
   const out=[...c.values()].sort((a,b)=>b.n-a.n).slice(0,6).map(x=>x.t);
   if(!out.some(x=>x.toLowerCase()==='позвонить за 30 минут'))out.push('позвонить за 30 минут');
   return out.slice(0,6);
@@ -1948,7 +1961,7 @@ function rowHtml(p,i,n,all){
     +(p.meters?'<div class="sub">'+esc(p.meters)+'</div>':'')+tags+'</div>'
     +'<div class="calls">'+calls+'</div>'
     +'<input class="noteinp" type="text" data-note placeholder="Примечание" value="'+esc(p.note||'')+'" autocomplete="off" enterkeyhint="done" maxlength="120" aria-label="Примечание">'
-    +'<div class="nchips">'+NOTES.filter(n=>n!==p.note).map(n=>'<button class="nchip" type="button" data-a="nchip" data-v="'+esc(n)+'">'+esc(n)+'</button>').join('')+'</div></div>'
+    +'<div class="nchips">'+NOTES.filter(n=>!(p.note||'').split(/\s*,\s*/).includes(n)).map(n=>'<button class="nchip" type="button" data-a="nchip" data-v="'+esc(n)+'">'+esc(n)+'</button>').join('')+'</div></div>'
     +'<div class="li-act"><button class="ib" data-a="role" aria-label="Старт или финиш" aria-haspopup="menu">⋮</button><button class="ib" data-a="edit" aria-label="Изменить">✎</button>'
     +'<button class="ib" data-a="del" aria-label="Удалить">✕</button></div></li>';
 }
@@ -2013,7 +2026,7 @@ $('#pbody').addEventListener('click',e=>{
   window.addEventListener('resize',()=>{if(noteFocused())lift(false)});
   $('#pbody').addEventListener('focusout',e=>{if(e.target.matches&&e.target.matches('.noteinp'))setTimeout(()=>{if(!noteFocused()){$('#pbody').classList.remove('nf');animTo(S.ui.ph*window.innerHeight,false)}},250)});
   $('#pbody').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches&&e.target.matches('.noteinp'))e.target.blur()});
-  window.__noteChip=(el)=>{const p=noteOf(el);if(!p)return;p.note=el.dataset.v;const inp=el.closest('li').querySelector('.noteinp');inp.value=p.note;commit()};
+  window.__noteChip=(el)=>{const p=noteOf(el);if(!p)return;const v=el.dataset.v,have=(p.note||'').split(/\s*,\s*/).filter(Boolean);if(!have.includes(v))have.push(v);p.note=have.join(', ');const inp=el.closest('li').querySelector('.noteinp');inp.value=p.note;commit()};
 }
 $('#pbody').addEventListener('change',async e=>{
   if(e.target.name==='fmode'){S.finishMode=e.target.value;save();await routeAll();refresh()}
@@ -2243,7 +2256,7 @@ function addAtDialog(ll){
     }catch(e){if(h())h().textContent='OpenStreetMap сейчас недоступен — впишите адрес вручную.'}
   })();
   $('#aGo').onclick=async()=>{const a=$('#aAddr').value.trim(),win=$('#aWin').value;if(!a){$('#aAddr').focus();return}closeDlg();
-    const p=newPoint(a,win);p.lat=ll.lat;p.lng=ll.lng;day().points.push(p);save();learnPlace(p);busy('Строю маршрут…');
+    const p=newPoint(a,win);p.lat=ll.lat;p.lng=ll.lng;day().points.push(p);save();busy('Строю маршрут…');
     try{await routeWindow(win)}catch(e){}busy(null);refresh();map.setView([p.lat,p.lng],Math.max(map.getZoom(),16))};
 }
 function addDialog(w){
